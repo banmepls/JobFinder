@@ -27,7 +27,11 @@ from scrapers.base import strip_html
 
 ENDPOINT = "https://overpass-api.de/api/interpreter"
 SOURCE_NOTE = "© OpenStreetMap contributors (ODbL), via the Overpass API"
-COUNTRIES = {"AT": "Austria", "BE": "Belgium", "NL": "Netherlands", "LU": "Luxembourg"}
+# Israel and Cyprus are mapped thinly (95 and 125 offices on 17 Nov 2026), and
+# Monaco and Malta are small: all four get Wikidata's companies as well - see
+# scrapers/wikidata_companies.py.
+COUNTRIES = {"AT": "Austria", "BE": "Belgium", "NL": "Netherlands", "LU": "Luxembourg",
+             "IL": "Israel", "CY": "Cyprus", "MC": "Monaco", "MT": "Malta"}
 # The kinds of office that employ the people this app is for. Shops, doctors,
 # lawyers, estate agents and government offices are left out.
 OFFICE_TYPES = {
@@ -96,6 +100,11 @@ async def find_offices(country: str, limit: int, offset: int,
                        client: httpx.AsyncClient | None = None) -> list[dict]:
     """The next `limit` offices of one country from `offset`. The map has no
     paging, so the whole country is fetched (a few MB) and sliced here."""
+    return (await all_offices(country, client))[offset:offset + limit]
+
+
+async def all_offices(country: str, client: httpx.AsyncClient | None = None) -> list[dict]:
+    """Every useful office of one country, in the fixed order."""
     if country not in COUNTRIES:
         return []
     own = client is None
@@ -106,7 +115,7 @@ async def find_offices(country: str, limit: int, offset: int,
     finally:
         if own:
             await client.aclose()
-    return offices(elements, country)[offset:offset + limit]
+    return offices(elements, country)
 
 
 # Seconds to wait before each try. The service is shared and often busy: on
@@ -157,7 +166,7 @@ def describe(html: str | None, office: str | None = None, mapped: str | None = N
     html = html or ""
     title = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
     meta = _META.search(html) or _META_PROP.search(html)
-    parts = [OFFICE_TYPES.get(office or "", "Office"), mapped,
+    parts = [OFFICE_TYPES.get(office, "Office") if office else None, mapped,
              strip_html(title.group(1)) if title else None,
              strip_html(meta.group(1)) if meta else None,
              strip_html(html)[:400]]

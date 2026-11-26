@@ -165,6 +165,15 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 
 CREATE INDEX IF NOT EXISTS idx_companies_fit ON companies(fit);
+
+-- Companies seen through their remote openings on Himalayas, so a run does not
+-- look for the same company's website again. uid: the company it became, or
+-- NULL when no website could be found - tried again after 30 days.
+CREATE TABLE IF NOT EXISTS remote_seen (
+    slug     TEXT PRIMARY KEY,
+    uid      TEXT,
+    seen_at  TEXT NOT NULL
+);
 """
 
 # Columns added after the initial release - applied via lightweight migration
@@ -303,7 +312,50 @@ _MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("app_settings", "company_offsets", "TEXT NOT NULL DEFAULT '{}'"),
     ("companies", "country", "TEXT NOT NULL DEFAULT 'CH'"),
     ("companies", "postcode", "TEXT"),
+    # Whether a company hires remotely, decided in code from its openings and
+    # its careers page ('remote' | 'hybrid' | 'on-site'), what showed it, and
+    # whether it mentions relocation or visa help. check_version: which
+    # version of the website and careers check last ran, so an improved check
+    # looks at companies again without forgetting what the old one found.
+    ("companies", "remote", "TEXT"),
+    ("companies", "remote_note", "TEXT"),
+    ("companies", "relocation", "INTEGER"),
+    ("companies", "check_version", "INTEGER"),
     ("app_settings", "company_last_run", "TEXT"),
+    # What kind of company it is, read off its own pages and Wikidata, each
+    # with what showed it (a quote checked against the page, or "Wikidata").
+    # headcount_group = 1 when the number is a whole group's, not this
+    # company's. funding: profitable | self-funded | listed | investors |
+    # subsidiary. business: product | apps | services | staffing | finance |
+    # trading | gambling | other. NULL is unknown, and unknown hides nothing.
+    ("companies", "headcount", "INTEGER"),
+    # The top of a register's staff band (headcount is its bottom): France's
+    # register gives "100-199", not a number.
+    ("companies", "headcount_max", "INTEGER"),
+    ("companies", "headcount_group", "INTEGER"),
+    ("companies", "headcount_note", "TEXT"),
+    ("companies", "founded", "INTEGER"),
+    ("companies", "founded_note", "TEXT"),
+    ("companies", "funding", "TEXT"),
+    ("companies", "funding_note", "TEXT"),
+    ("companies", "business", "TEXT"),
+    ("companies", "business_note", "TEXT"),
+    ("companies", "profiled_at", "TEXT"),
+    # 1 = added by the user from its website: checked first, on every run.
+    ("companies", "added", "INTEGER"),
+    # The Companies page's filters - size, business, age, "only" choices,
+    # order - as JSON. '{}' = none.
+    ("app_settings", "company_filters", "TEXT NOT NULL DEFAULT '{}'"),
+    # Companies found through their remote openings: the country the user can
+    # work from ('' = off), and how far through that country's openings the
+    # last run walked. found_via / found_note: where such a company came from
+    # and what showed it ("Remote openings open to ...: Full Stack Developer").
+    ("app_settings", "company_remote_country", "TEXT NOT NULL DEFAULT ''"),
+    ("app_settings", "company_remote_offset", "INTEGER NOT NULL DEFAULT 0"),
+    # Which saved-search title the next run searches first: they take turns.
+    ("app_settings", "company_remote_title", "INTEGER NOT NULL DEFAULT 0"),
+    ("companies", "found_via", "TEXT"),
+    ("companies", "found_note", "TEXT"),
 )
 
 

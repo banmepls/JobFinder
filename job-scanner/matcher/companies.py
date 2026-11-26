@@ -1,11 +1,13 @@
 """The model's part of the company search: which purpose terms to look for,
-which companies fit the CV, and what a careers page offers.
+which companies fit the CV, what a careers page offers, and what kind of
+company it is.
 
-Three judgements, split by role like everything else here. The terms are a
+Four judgements, split by role like everything else here. The terms are a
 handful of words a person reviews before anything runs, so they are WRITING.
-Ranking hundreds of registered purposes and reading careers pages is judgement
-at volume that returns numbers and lists, so it is SCANNING. Searching the
-register, proving a website and counting years stay in code.
+Ranking hundreds of registered purposes, reading careers pages and reading a
+company's size and business is judgement at volume that returns numbers and
+lists, so it is SCANNING. Searching the register, proving a website, checking
+a quote against the page and counting years stay in code.
 """
 
 from __future__ import annotations
@@ -69,6 +71,36 @@ _CAREERS_SYSTEM = (
     "- open_applications: true when the page invites unsolicited applications "
     "(Spontanbewerbung, Initiativbewerbung, candidature spontanée, candidatura "
     "spontanea, open application).\n"
+    "Output nothing outside the JSON object."
+)
+
+
+_PROFILE_SYSTEM = (
+    "You read one company's own pages - its homepage, about page, careers page "
+    "and job ads - and report four facts about THE COMPANY ITSELF, each with the "
+    "sentence from the text that shows it.\n"
+    'Return ONLY valid JSON: {"headcount": {"count": 120, "whole_group": false, '
+    '"quote": "..."}, "founded": {"year": 2015, "quote": "..."}, "funding": '
+    '{"kind": "...", "quote": "..."}, "business": {"kind": "...", "quote": "..."}}\n'
+    "- quote: copied word for word from the text, 5 to 30 words. A fact the text "
+    "does not state -> null. Never use what you know about the company from "
+    "anywhere else.\n"
+    "- headcount: how many people work for the company - not customers, users, "
+    "partners, countries, offices or years. whole_group: true when the number "
+    "counts a parent group or all its companies worldwide, not this company.\n"
+    "- founded: the year the company was founded.\n"
+    "- funding: profitable (the text says the company ITSELF is profitable), "
+    "self-funded (bootstrapped, no outside investors, owned by its founders, "
+    "family or staff), investors (venture capital, funding rounds, backed by "
+    "investors), listed (its shares trade on a stock exchange), subsidiary "
+    "(owned by a larger group). A promise to make CUSTOMERS profitable says "
+    "nothing about the company's own money.\n"
+    "- business: how it earns its money: product (sells its own software or "
+    "product - licences, subscriptions, SaaS), apps (runs consumer apps or "
+    "games), services (IT services, consulting, agency or project work for "
+    "clients), staffing (staffing, outsourcing, nearshore teams), finance (bank, "
+    "payments, lending, insurance), trading (trading platform, CFD, forex or "
+    "crypto brokerage), gambling (casino, betting, iGaming), other.\n"
     "Output nothing outside the JSON object."
 )
 
@@ -156,3 +188,24 @@ async def read_careers_page(text: str, links: list[tuple[str, str]], company: st
         if title:
             openings.append({"title": title, "url": url if url in known else ""})
     return {"openings": openings[:30], "open_applications": bool(data.get("open_applications"))}
+
+
+async def read_profile(text: str, company: str, *, model: str, api_key: str,
+                       base_url: str | None = None, timeout: float | None = None,
+                       no_reasoning: dict | None = None, reasoning_reserve: int = 0) -> dict | None:
+    """The model's reading of a company's size, age, funding and business,
+    each with its quote - or None when the call failed. Nothing here is
+    trusted yet: scrapers/company_profile.from_reading keeps only what the
+    text bears out."""
+    try:
+        resp = await _client(api_key, base_url, timeout).chat.completions.create(
+            model=model, temperature=0.0, max_tokens=700 + reasoning_reserve,
+            extra_body=no_reasoning or None, response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": _PROFILE_SYSTEM},
+                      {"role": "user", "content": f"Company: {company}\n\n{text}"}])
+        await usage.record("company", model, getattr(resp, "usage", None))
+        data = json.loads(resp.choices[0].message.content or "{}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Profile of %s not read: %s", company, exc)
+        return None
+    return data if isinstance(data, dict) else None

@@ -71,8 +71,10 @@ from matcher import companies as company_ai
 from matcher import coverage
 from matcher import generate as gen
 from matcher import language
+from matcher import residency
 from scheduler import companies as company_search
-from scrapers import company_language, osm_offices, swiss_register
+from scrapers import (company_language, company_profile, french_register, osm_offices, remote_hiring,
+                      swiss_register, wikidata_companies)
 from scheduler import (
     available_timezones,
     configure_scan_jobs,
@@ -1664,25 +1666,78 @@ async def search_delete(search_id: int):
 # Companies - the hidden job market, from the Swiss commercial register         #
 # --------------------------------------------------------------------------- #
 
-# A Swiss UID, or a mapped office (osm-n123, osm-w45, osm-r6).
-_UID = re.compile(r"CHE\d{9}|osm-[nwr]\d{1,12}")
+# A Swiss UID, a French SIREN (FR123456789), a mapped office (osm-n123,
+# osm-w45, osm-r6), a Wikidata item (wd-Q42) or a company the user added by
+# its website (web-rounds.com).
+_UID = re.compile(r"CHE\d{9}|FR\d{9}|osm-[nwr]\d{1,12}|wd-Q\d{1,12}|web-[a-z0-9.-]{3,80}")
+
+
+def _company_filters(app_settings: dict) -> dict:
+    try:
+        raw = json.loads(app_settings.get("company_filters") or "{}")
+    except ValueError:
+        raw = {}
+    return company_profile.parse_filters(raw)
+
+
+def _ago(moment) -> str:
+    """'today', '3 days ago', '5 weeks ago' - for a posting date."""
+    if moment is None:
+        return ""
+    days = (datetime.now(timezone.utc) - moment).days
+    if days <= 0:
+        return "today"
+    if days < 14:
+        return f"{days} day{'s' if days > 1 else ''} ago"
+    if days < 70:
+        return f"{days // 7} weeks ago"
+    return f"{days // 30} months ago"
 
 
 @app.get("/companies", response_class=HTMLResponse)
-async def companies_page(request: Request, terms: str | None = None, show: str = ""):
+async def companies_page(request: Request, terms: str | None = None, show: str = "",
+                         remote: str = "", added: str = ""):
     """Only the companies that work in one of the user's languages, unless
-    show=all - the rest are hidden, never dropped, and one click shows them."""
+    show=all - the rest are hidden, never dropped, and one click shows them.
+    remote=1 narrows that to the ones found to hire remotely. The saved
+    filters hide a company only on what is known about it."""
     app_settings = await queries.get_app_settings()
     mine, mine_from = await company_search.my_languages(app_settings)
     companies = await queries.list_companies()
+    threshold = int(app_settings.get("copilot_min_score", 60))
+    openings = await queries.company_openings(threshold)
     for c in companies:
         c["langs"], c["lang_source"] = company_language.company_languages(c)
+        stats = openings.get(c["name"]) or {}
+        c["fitting"], c["fitting_best"] = stats.get("fitting", 0), stats.get("best")
+        c["newest"] = _ago(stats.get("newest"))
     show_all = show == "all"
     shown = companies if show_all else [c for c in companies if company_language.works_in(c, mine)]
+    in_languages = len(shown)
+    remote_count = sum(1 for c in shown if c.get("remote") == "remote")
+    only_remote = remote == "1"
+    if only_remote:
+        shown = [c for c in shown if c.get("remote") == "remote"]
+    filters = _company_filters(app_settings)
+    before = len(shown)
+    shown = [c for c in shown if company_profile.passes(c, filters)]
+    if filters["sort"] == "hire":
+        shown.sort(key=company_profile.hire_order)
     return templates.TemplateResponse(request, "companies.html", {
         "active": "companies",
         "companies": shown,
-        "hidden": len(companies) - len(shown),
+        "only_remote": only_remote,
+        "remote_count": remote_count,
+        "hidden": len(companies) - in_languages,
+        "filtered": before - len(shown),
+        "filters": filters,
+        "filtering": any(filters[k] for k in ("size_min", "size_max", "min_age", "only_fitting",
+                                              "only_profitable")) or filters["business"] is not None,
+        "business_labels": company_profile.BUSINESS,
+        "funding_labels": company_profile.FUNDING,
+        "fitting_count": sum(1 for c in shown if c["fitting"]),
+        "threshold": threshold,
+        "added": added if added in ("added", "known", "failed") else "",
         "show_all": show_all,
         "mine": [code for code in language.OFFERED if code in mine],
         "mine_names": [language.name(code) for code in language.OFFERED if code in mine],
@@ -1701,7 +1756,11 @@ async def companies_page(request: Request, terms: str | None = None, show: str =
         "company_link": company_search.link,
         "countries": company_search.COUNTRY_NAMES,
         "chosen_countries": company_search.countries_of(app_settings),
-        "source_notes": [swiss_register.SOURCE_NOTE, osm_offices.SOURCE_NOTE],
+        "source_notes": [swiss_register.SOURCE_NOTE, french_register.SOURCE_NOTE, osm_offices.SOURCE_NOTE,
+                         wikidata_companies.SOURCE_NOTE, remote_hiring.SOURCE_NOTE],
+        "remote_country": app_settings.get("company_remote_country") or "",
+        "remote_country_hint": "" if app_settings.get("company_remote_country") else ", ".join(
+            sorted(residency.home_countries((await queries.get_profile_full()).get("instructions")))),
     })
 
 
@@ -1747,6 +1806,34 @@ async def companies_languages(request: Request):
     return RedirectResponse(url="/companies", status_code=303)
 
 
+@app.post("/companies/filters")
+async def companies_filters(request: Request):
+    """Size, business, age, the two "only" choices and the order - saved, so
+    the page opens the way the user left it. clear=1 removes them all."""
+    form = await request.form()
+    if form.get("clear"):
+        await queries.save_company_filters({})
+        return RedirectResponse(url="/companies", status_code=303)
+    await queries.save_company_filters(company_profile.parse_filters({
+        "size_min": form.get("size_min"), "size_max": form.get("size_max"),
+        "min_age": form.get("min_age"),
+        "business": [str(v) for v in form.getlist("business")],
+        "only_fitting": form.get("only_fitting"), "only_profitable": form.get("only_profitable"),
+        "sort": form.get("sort")}))
+    return RedirectResponse(url="/companies", status_code=303)
+
+
+@app.post("/companies/add")
+async def companies_add(background_tasks: BackgroundTasks, website: str = Form(""),
+                        country: str = Form("")):
+    """A company the user names by its website - one no register, map or
+    Wikidata lists. Checked now, in the background, and on every run after."""
+    uid, outcome = await company_search.add_by_website(website, country)
+    if uid:
+        background_tasks.add_task(company_search.check_added, uid)
+    return RedirectResponse(url=f"/companies?added={outcome}", status_code=303)
+
+
 @app.post("/companies/terms", response_class=HTMLResponse)
 async def companies_terms(request: Request):
     """Purpose terms proposed from the CV, put in the form for the user to check.
@@ -1768,6 +1855,9 @@ async def companies_run(request: Request, background_tasks: BackgroundTasks):
     countries = [c for c in company_search.COUNTRY_NAMES if c in ticked]
     if countries:                       # none ticked keeps the last choice
         await queries.save_company_countries(countries)
+    if "remote_country" in form:        # blank turns the remote search off
+        await queries.save_company_remote(
+            country=remote_hiring.clean_country(str(form.get("remote_country") or "")))
     background_tasks.add_task(company_search.run, str(form.get("terms") or ""))
     return RedirectResponse(url="/companies", status_code=303)
 

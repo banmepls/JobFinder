@@ -66,7 +66,8 @@ LANGUAGE_NAMES: dict[str, str] = {
     "es": "Spanish", "pt": "Portuguese", "nl": "Dutch", "pl": "Polish",
     "sv": "Swedish", "da": "Danish", "no": "Norwegian", "fi": "Finnish",
     "cs": "Czech", "ro": "Romanian", "hu": "Hungarian", "tr": "Turkish",
-    "uk": "Ukrainian", "ru": "Russian",
+    "uk": "Ukrainian", "ru": "Russian", "he": "Hebrew", "el": "Greek",
+    "mt": "Maltese",
 }
 
 # How the candidate might name a language in their instructions.
@@ -76,7 +77,7 @@ _NAME_TO_CODE: dict[str, str] = {
     "dutch": "nl", "flemish": "nl", "polish": "pl", "swedish": "sv",
     "danish": "da", "norwegian": "no", "finnish": "fi", "czech": "cs",
     "romanian": "ro", "hungarian": "hu", "turkish": "tr", "ukrainian": "uk",
-    "russian": "ru",
+    "russian": "ru", "hebrew": "he", "greek": "el",
 }
 
 _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
@@ -153,8 +154,9 @@ def blocker(description: str | None, accepted: set[str]) -> str | None:
 # --------------------------------------------------------------------------- #
 
 # The languages the Companies page offers: the working languages of the
-# countries it searches - Switzerland, Austria and Benelux - and English.
-OFFERED = ("en", "fr", "de", "it", "nl")
+# countries it searches - Switzerland, Austria, Benelux, Israel and Cyprus -
+# English, and Russian, which much of Israeli and Cypriot tech also works in.
+OFFERED = ("en", "fr", "de", "it", "nl", "he", "el", "ru")
 
 
 def detect_short(text: str | None, among: tuple[str, ...] = ("de", "fr", "it")) -> str | None:

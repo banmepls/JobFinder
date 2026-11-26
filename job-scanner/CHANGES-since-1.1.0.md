@@ -896,6 +896,68 @@ Luxembourg. Dutch is now one of the languages you can tick. Fewer companies
 than a register would give - only those somebody put on the map - but each
 comes with its website.
 
+**Israel and Cyprus.** Two more countries to tick. The map holds few of their
+companies, so these also come from Wikidata - about 1,500 Israeli and 180
+Cypriot companies with a website - tech companies first. Most Israeli tech
+companies post their jobs through Comeet, which a careers page loads by script
+and so shows nothing to read; the app now finds a company's Comeet board and
+reads every opening from Comeet's public pages, with its own location and full
+description. Hebrew, Greek and Russian are now among the languages you can tick.
+
+**Monaco and Malta** too, the same way. Few companies - Wikidata lists about
+40 in Monaco and 100 in Malta, where online gaming and games studios dominate -
+but Monaco works in French and Malta in English.
+
+**Better at finding websites, careers pages and openings - and remote
+work.** A Swiss company's website is now also found when its site shows its
+name without "AG" or "GmbH" next to its registered town, when the proof sits on
+the legal page the homepage links to, or when the UID is written another way.
+A careers page is found even when the homepage does not link it, and a job
+board on it - Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters,
+Personio, Teamtailor, Comeet - is read directly, so its openings are no longer
+missed. Each company now says whether it hires remotely, hybrid or on-site,
+and what showed it: its openings first, then what its careers page says. A
+mention of relocation or visa help is shown too, and **Only those** lists just
+the companies that hire remotely. Companies checked before are checked again
+over the next runs.
+
+**What kind of company - and would it hire you.** Each company now shows how
+many people work there, when it was founded, how it earns its money (its own
+product, apps, IT services, staffing, finance, trading, gambling) and how it
+is funded (says it is profitable, self-funded, listed, investor-backed, part of
+a group) - read off its own pages and job ads, and from Wikidata. Hover over
+any of them to see the sentence it came from: a fact the page does not
+actually say is not shown, and a company promising to make its customers
+profitable is not called profitable. Next to it: how many of its openings fit
+you, the best score and how recently it posted. New filters - number of people,
+age, business - hide a company only when that fact is known about it; two
+more show only companies with an opening that fits you, or only those that say
+they are profitable or self-funded. "Most likely to hire you first" orders the
+list by all of this.
+
+**Add a company you know by its website.** For companies no register, map or
+Wikidata lists - type rounds.com and it is checked right away and on every run
+after. Companies whose website is known are now checked before Swiss ones the
+app is still looking for.
+
+**Companies hiring remotely in your country - wherever they are.** Type the
+country you work from on the Companies page and each run also finds companies
+with remote openings open to people there, through their openings on
+Himalayas: the newest ones, the job titles of your own saved searches (a few
+each run, in turn) and, a little further each time, all the rest. Each company
+is kept only when its website can be found and names it, and then it is ranked,
+its job board read and its profile taken like any other. This is how a company
+like Rounds - in no register and on no map - now turns up by itself.
+
+**France and Canada.** French companies come from the French government's
+company register: software and IT services companies of the size you set (50
+to 249 people when you have set none), each with its staff band, the year it
+was founded and its latest published accounts - so "profitable" or "made a
+loss" is a fact from its accounts, and it outweighs anything its website says.
+A French company is listed once its website is found and shows its SIREN, or
+its name next to its registered town. Canadian companies come from Wikidata;
+those in Quebec count as working in French and English.
+
 ## Still open
 
 - **The office check is blind on half the shortlist** and the authoritative

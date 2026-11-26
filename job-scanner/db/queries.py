@@ -1342,11 +1342,12 @@ async def add_companies(rows: list[dict[str, Any]]) -> int:
         cur = await db.executemany(
             "INSERT OR IGNORE INTO companies "
             "(uid, name, legal_form, town, canton, purpose, country, postcode, website, "
-            "website_proof, site_languages, found_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "website_proof, site_languages, added, found_via, found_note, found_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(r["uid"], r["name"], r.get("legal_form"), r.get("town"), r.get("canton"),
-              r.get("purpose"), r.get("country") or "CH", r.get("postcode"), r.get("website"),
-              r.get("website_proof"), r.get("site_languages"), _utc_now_iso()) for r in rows])
+              r.get("purpose"), r["country"] if r.get("country") is not None else "CH",
+              r.get("postcode"), r.get("website"), r.get("website_proof"), r.get("site_languages"),
+              r.get("added"), r.get("found_via"), r.get("found_note"), _utc_now_iso()) for r in rows])
         await db.commit()
         return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
 
@@ -1397,31 +1398,164 @@ async def save_company_fit(uid: str, fit: int, reason: str) -> None:
         await db.commit()
 
 
-async def companies_to_check(min_fit: int, limit: int = 100) -> list[dict[str, Any]]:
-    """Ranked well enough to be worth a look at their website, not looked at yet."""
+async def companies_to_check(min_fit: int, limit: int = 100, version: int = 0,
+                             recheck_before: str | None = None) -> list[dict[str, Any]]:
+    """Ranked well enough to be worth a look at their website, and not looked
+    at yet - or looked at by an older version of the check - plus the ones the
+    user added, again once `recheck_before` (default: 20 hours ago) has passed.
+
+    Order: the user's own first; then every company whose website is known,
+    before Swiss ones still without one - measured, a known site gives openings
+    and a profile, while finding a Swiss site succeeds about one time in five;
+    never looked at before looked at; best fit first."""
+    if recheck_before is None:
+        recheck_before = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
     async with conn.connect() as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
-            "SELECT * FROM companies WHERE checked_at IS NULL AND status != 'dismissed' "
-            "AND fit >= ? ORDER BY fit DESC LIMIT ?", (min_fit, limit))
+            "SELECT * FROM companies WHERE status != 'dismissed' AND ("
+            " (fit >= ? AND (checked_at IS NULL OR COALESCE(check_version, 0) < ?))"
+            " OR (added = 1 AND (checked_at IS NULL OR checked_at < ?))) "
+            "ORDER BY COALESCE(added, 0) DESC, website IS NULL, checked_at IS NOT NULL, fit DESC "
+            "LIMIT ?", (min_fit, version, recheck_before, limit))
         return [dict(r) for r in await cur.fetchall()]
+
+
+async def save_company_profile(uid: str, facts: dict[str, Any]) -> None:
+    """What kind of company it is. A fact not read this time keeps the one
+    read before: a page down on the day, or a model call that failed, must not
+    wipe what an earlier check found."""
+    fields = ("headcount", "headcount_max", "headcount_group", "headcount_note", "founded", "founded_note",
+              "funding", "funding_note", "business", "business_note")
+    known = {k: facts[k] for k in fields if facts.get(k) is not None}
+    sets = "".join(f"{k} = ?, " for k in known)
+    async with conn.connect() as db:
+        await db.execute(f"UPDATE companies SET {sets}profiled_at = ? WHERE uid = ?",
+                         (*known.values(), _utc_now_iso(), uid))
+        await db.commit()
+
+
+async def check_again(uid: str) -> None:
+    """The check did not finish: due again on the next run, after the
+    companies never checked. Nothing it found is touched."""
+    async with conn.connect() as db:
+        await db.execute("UPDATE companies SET check_version = NULL WHERE uid = ?", (uid,))
+        await db.commit()
+
+
+async def mark_company_added(uid: str) -> None:
+    """The user added it by hand: checked first, on every run - and shown
+    again if they had dismissed it before."""
+    async with conn.connect() as db:
+        await db.execute("UPDATE companies SET added = 1, status = CASE WHEN status = 'dismissed' "
+                         "THEN 'found' ELSE status END WHERE uid = ?", (uid,))
+        await db.commit()
+
+
+async def company_with_host(host: str) -> dict[str, Any] | None:
+    """A company already listed with this website host, www. or not."""
+    async with conn.connect() as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT * FROM companies WHERE website LIKE ? OR website LIKE ?",
+            (f"%//{host}%", f"%//www.{host}%"))
+        for row in await cur.fetchall():
+            site = (row["website"] or "").lower()
+            if site.split("//", 1)[-1].split("/", 1)[0].removeprefix("www.") == host:
+                return dict(row)
+    return None
+
+
+async def company_openings(threshold: int) -> dict[str, dict[str, Any]]:
+    """{company name: {openings, fitting, best, newest}} over the jobs read
+    off companies' own sites and boards: how many, how many score at least
+    `threshold` against the CV (every gate - location, residency, language,
+    seniority - already applied), the best of those, and the newest posting
+    date as given by the board."""
+    from scheduler.jobs import _parse_posted
+
+    out: dict[str, dict[str, Any]] = {}
+    async with conn.connect() as db:
+        cur = await db.execute(
+            "SELECT company, score, posted_at FROM jobs WHERE source = 'company_site' AND company IS NOT NULL")
+        for company, score, posted in await cur.fetchall():
+            s = out.setdefault(company, {"openings": 0, "fitting": 0, "best": None, "newest": None})
+            s["openings"] += 1
+            if score is not None and score >= threshold:
+                s["fitting"] += 1
+                s["best"] = max(s["best"] or 0, score)
+            when = _parse_posted(posted)
+            if when and (s["newest"] is None or when > s["newest"]):
+                s["newest"] = when
+    return out
+
+
+async def remote_seen(slugs: list[str], retry_after_days: int = 30) -> set[str]:
+    """Which of these Himalayas companies were looked at already: for good when
+    they became a company, for `retry_after_days` when no website was found."""
+    if not slugs:
+        return set()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retry_after_days)).isoformat()
+    async with conn.connect() as db:
+        cur = await db.execute(
+            f"SELECT slug FROM remote_seen WHERE slug IN ({','.join('?' * len(slugs))}) "
+            "AND (uid IS NOT NULL OR seen_at >= ?)", (*slugs, cutoff))
+        return {row[0] for row in await cur.fetchall()}
+
+
+async def save_remote_seen(slug: str, uid: str | None) -> None:
+    async with conn.connect() as db:
+        await db.execute("INSERT OR REPLACE INTO remote_seen (slug, uid, seen_at) VALUES (?, ?, ?)",
+                         (slug, uid, _utc_now_iso()))
+        await db.commit()
+
+
+async def save_company_remote(country: str | None = None, offset: int | None = None,
+                              title: int | None = None) -> None:
+    """The country whose remote openings are walked, how far the walk got, and
+    which saved-search title is searched first next time. A new country starts
+    its walk from the top."""
+    async with conn.connect() as db:
+        if country is not None:
+            await db.execute(
+                "UPDATE app_settings SET company_remote_offset = CASE WHEN company_remote_country = ? "
+                "THEN company_remote_offset ELSE 0 END, company_remote_country = ? WHERE id = ?",
+                (country, country, PROFILE_ID))
+        if offset is not None:
+            await db.execute("UPDATE app_settings SET company_remote_offset = ? WHERE id = ?",
+                             (offset, PROFILE_ID))
+        if title is not None:
+            await db.execute("UPDATE app_settings SET company_remote_title = ? WHERE id = ?",
+                             (title, PROFILE_ID))
+        await db.commit()
+
+
+async def save_company_filters(filters: dict[str, Any]) -> None:
+    async with conn.connect() as db:
+        await db.execute("UPDATE app_settings SET company_filters = ? WHERE id = ?",
+                         (json.dumps(filters, sort_keys=True), PROFILE_ID))
+        await db.commit()
 
 
 async def save_company_check(uid: str, website: str | None, proof: str | None,
                              careers_url: str | None, openings: int | None,
                              open_applications: bool | None, *,
                              site_languages: str | None = None,
-                             careers_language: str | None = None) -> None:
-    """What the website check found. Written once per company - `checked_at`
-    is what keeps the next run from fetching the same site again."""
+                             careers_language: str | None = None,
+                             remote: str | None = None, remote_note: str | None = None,
+                             relocation: bool | None = None, version: int = 0) -> None:
+    """What the website check found. `checked_at` and `version` are what keep
+    the next run from fetching the same site again with the same check."""
     async with conn.connect() as db:
         await db.execute(
             "UPDATE companies SET website = ?, website_proof = ?, careers_url = ?, "
             "openings = ?, open_applications = ?, site_languages = ?, careers_language = ?, "
+            "remote = ?, remote_note = ?, relocation = ?, check_version = ?, "
             "checked_at = ? WHERE uid = ?",
             (website, proof, careers_url, openings,
              None if open_applications is None else int(open_applications),
-             site_languages, careers_language, _utc_now_iso(), uid))
+             site_languages, careers_language, remote, remote_note,
+             None if relocation is None else int(relocation), version, _utc_now_iso(), uid))
         await db.commit()
 
 

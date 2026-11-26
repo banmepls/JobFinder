@@ -352,8 +352,38 @@ async def _fetch_teamtailor(client: httpx.AsyncClient, slug: str) -> list[JobLis
     return out
 
 
+async def _fetch_workable(client: httpx.AsyncClient, slug: str) -> list[JobListing]:
+    """Workable's public careers widget - the board a company embeds on its own
+    site, with full descriptions and a remote flag (`telecommuting`). One
+    posting per location comes back, so the same shortcode can repeat."""
+    r = await client.get(f"https://apply.workable.com/api/v1/widget/accounts/{slug}",
+                         params={"details": "true"})
+    if r.status_code != 200:
+        return []
+    out, seen = [], set()
+    for j in r.json().get("jobs", []):
+        code = j.get("shortcode")
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        where = ", ".join(x for x in (j.get("city"), j.get("country")) if x)
+        out.append(JobListing(
+            source="workable",
+            external_id=str(code),
+            title=j.get("title") or "",
+            company=slug,
+            location=_with_workplace(where, "Remote" if j.get("telecommuting") else None),
+            description=_text(j.get("description")),
+            url=j.get("url") or j.get("shortlink"),
+            posted_at=j.get("published_on") or j.get("created_at"),
+            employment_type=j.get("employment_type") or None,
+        ))
+    return out
+
+
 _PARSERS: dict[str, Callable[..., Any]] = {
     "greenhouse": _fetch_greenhouse,
+    "workable": _fetch_workable,
     "lever": _fetch_lever,
     "ashby": _fetch_ashby,
     "recruitee": _fetch_recruitee,

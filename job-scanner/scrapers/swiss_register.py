@@ -132,46 +132,90 @@ async def find_companies(terms: list[str], limit: int = 200, offset: int = 0,
 # --------------------------------------------------------------------------- #
 
 _LEGAL_WORDS = re.compile(
-    r"\b(ag|sa|gmbh|sàrl|sarl|ltd|llc|inc|holding|switzerland|schweiz|suisse|svizzera|"
+    r"\b(ag|sa|gmbh|sàrl|sarl|sagl|ltd|llc|inc|holding|switzerland|schweiz|suisse|svizzera|"
     r"international|group|gruppe)\b")
-# Where an imprint usually lives when the homepage does not carry the UID.
-_IMPRINT_PATHS = ("", "/impressum", "/imprint", "/en/imprint", "/de/impressum",
+# The legal form alone, for the name a small firm actually writes on its site.
+_FORMS = re.compile(r"\b(ag|sa|gmbh|sàrl|sarl|sagl|ltd|llc|inc)\b\.?|\bin liquidation\b", re.I)
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "ae", "Ö": "oe", "Ü": "ue"})
+# Where an imprint usually lives when the homepage does not carry the UID. The
+# homepage's own legal and contact links are tried before these.
+_IMPRINT_PATHS = ("/impressum", "/imprint", "/en/imprint", "/de/impressum",
                   "/legal", "/mentions-legales")
-_CAREERS = re.compile(
-    r"karriere|careers?|\bjobs?\b|stellen|offene[- ]stellen|emplois?|carri[eè]re|"
-    r"lavora con noi|join[- ]?us|work with us", re.I)
+_LEGAL_LINK = re.compile(
+    r"impressum|imprint|legal|rechtlich|mentions|note[- ]legali|kontakt|contact|datenschutz|privacy|"
+    r"disclaimer",
+    re.I)
+# A UID however an imprint spaces or punctuates it: "CHE-123.456.789",
+# "CHE123.456.789", "CHE 123 456 789", "UID: CHE-123456789 MWST".
+_UID_ANY = re.compile(r"CHE[\s\u00a0\u2009\-.:]*(\d{3})[\s\u00a0\u2009.\-]*(\d{3})[\s\u00a0\u2009.\-]*(\d{3})",
+                      re.I)
+
+
+def _ascii(text: str, umlauts: bool = False) -> str:
+    text = text.lower()
+    if umlauts:
+        text = text.translate(_UMLAUTS)
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
 def domain_candidates(name: str) -> list[str]:
-    """Domains a company is likely to own, from its legal name: core.ch first."""
-    base = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
-    base = re.sub(r"\(.*?\)", " ", base.replace("&", " "))
-    words = re.findall(r"[a-z0-9]+", _LEGAL_WORDS.sub(" ", base)) or re.findall(r"[a-z0-9]+", base)[:1]
+    """Domains a company is likely to own, from its legal name: core.ch first.
+    "Zürcher Daten" is tried as zurcherdaten and zuercherdaten - Swiss domains
+    write umlauts both ways."""
+    cores: list[str] = []
+    for umlauts in (False, True):
+        base = re.sub(r"\(.*?\)", " ", _ascii(name, umlauts).replace("&", " "))
+        words = re.findall(r"[a-z0-9]+", _LEGAL_WORDS.sub(" ", base)) or re.findall(r"[a-z0-9]+", base)[:1]
+        if words:
+            cores += ["".join(words), "-".join(words), words[0], "".join(words[:2])]
+    cores = [c for c in dict.fromkeys(cores) if len(c) >= 3]
+    return [f"{core}.{tld}" for core in cores for tld in ("ch", "com")][:10]
+
+
+def _town_words(town: str | None) -> list[str]:
+    """The word of a registered town a site would write: "Ecublens VD" ->
+    ecublens, "Niederwangen b. Bern" -> niederwangen, "St. Gallen" -> gallen."""
+    words = [w for w in re.findall(r"[^\W\d_]+", (town or "").split("(")[0]) if len(w) >= 3]
     if not words:
         return []
-    cores = list(dict.fromkeys(["".join(words), "-".join(words), words[0]]))
-    return [f"{core}.{tld}" for core in cores if len(core) >= 3 for tld in ("ch", "com")][:5]
+    return list(dict.fromkeys([_ascii(words[0]), _ascii(words[0], True)]))
 
 
-def uid_forms(uid: str) -> list[str]:
-    """The ways an imprint writes a UID."""
-    d = re.sub(r"\D", "", uid or "")
-    if len(d) != 9:
-        return []
-    return [f"CHE-{d[:3]}.{d[3:6]}.{d[6:]}", f"CHE{d}", f"CHE-{d}", f"CHE {d[:3]}.{d[3:6]}.{d[6:]}"]
+def _name_and_town(text: str, name: str, town: str | None) -> bool:
+    """The company's name without its legal form, and its registered town, on
+    the same page. Small firms write "klarITy Solutions, 6312 Steinhausen" and
+    never "klarITy Solutions AG": measured 17 Nov 2026 on 60 Swiss companies
+    whose site was not found, the full legal name was the missing piece on the
+    sites that were theirs."""
+    towns = _town_words(town)
+    if not towns:
+        return False
+    visible = strip_html(text)
+    for umlauts in (False, True):
+        brand = re.sub(r"[^a-z0-9]", "", _ascii(_FORMS.sub(" ", name), umlauts))
+        page = _ascii(visible, umlauts)
+        if len(brand) >= 3 and brand in re.sub(r"[^a-z0-9]", "", page) and any(
+                re.search(rf"(?<![a-z]){re.escape(t)}(?![a-z])", page) for t in towns):
+            return True
+    return False
 
 
-def proof_of(text: str, name: str, uid: str, swiss: bool = True) -> str | None:
-    """'UID' or 'name' when the page shows it belongs to this company, else None.
+def proof_of(text: str, name: str, uid: str, swiss: bool = True, town: str | None = None) -> str | None:
+    """'UID', 'name' or 'name and town' when the page shows it belongs to this
+    company, else None.
 
     The UID is proof anywhere. The legal name is unique only inside
     Switzerland - a German "Markant AG" can sit on markant.com - so it counts
     only when `swiss` says the site is Swiss (a .ch domain, or the page names
-    the company's registered town)."""
-    if any(form in text for form in uid_forms(uid)):
+    the company's registered town). Without the legal form, the name counts
+    only next to the registered town."""
+    digits = re.sub(r"\D", "", uid or "")
+    if len(digits) == 9 and any("".join(m.groups()) == digits for m in _UID_ANY.finditer(text or "")):
         return "UID"
-    if swiss and " ".join(name.lower().split()) in " ".join(text.lower().split()):
+    if swiss and " ".join(name.lower().split()) in " ".join((text or "").lower().split()):
         return "name"
+    if _name_and_town(text or "", name, town):
+        return "name and town"
     return None
 
 
@@ -185,37 +229,37 @@ async def _html(client, url: str):
     return r
 
 
+def _is_swiss(site: str, page_text: str, town: str | None) -> bool:
+    host = urlparse(site).hostname or ""
+    return host.endswith((".ch", ".swiss")) or any(t in _ascii(page_text) for t in _town_words(town))
+
+
 async def find_website(client, name: str, uid: str, town: str | None = None) -> dict | None:
     """The company's site, only when a page on it proves it is theirs.
 
     {"site", "proof", "home"} or None. A guessed domain that merely answers is
-    not enough: "markant.ch" may be any Markant. None is the honest answer
-    for about half the companies, and a wrong site is worse than none."""
+    not enough: "markant.ch" may be any Markant. Each domain is tried bare and
+    with www., and proof is looked for on the homepage, then on the legal and
+    contact pages it links to, then where imprints usually live."""
     for domain in domain_candidates(name):
-        home = await _html(client, f"https://{domain}")
+        home = await _html(client, f"https://{domain}") or await _html(client, f"https://www.{domain}")
         if home is None:
             continue
         site = str(home.url).rstrip("/")
-        for path in _IMPRINT_PATHS:
-            page = home if path == "" else await _html(client, site + path)
+        legal = [u for t, u in page_links(home.text, str(home.url), limit=200)
+                 if _LEGAL_LINK.search(t) or _LEGAL_LINK.search(u)]
+        tried: set[str] = set()
+        for url in [None, *legal[:3], *(site + p for p in _IMPRINT_PATHS)]:
+            if url is not None and (url in tried or urlparse(url).hostname != urlparse(site).hostname):
+                continue
+            if url is not None:
+                tried.add(url)
+            page = home if url is None else await _html(client, url)
             if page is None:
                 continue
-            swiss = (urlparse(site).hostname or "").endswith(".ch") or bool(
-                town and town.lower() in page.text.lower())
-            proof = proof_of(page.text, name, uid, swiss)
+            proof = proof_of(page.text, name, uid, _is_swiss(site, page.text, town), town)
             if proof:
                 return {"site": site, "proof": proof, "home": home.text}
-    return None
-
-
-def careers_link(html: str, site: str) -> str | None:
-    """A link on the homepage that looks like the careers page, on the same site
-    or a job system's, or None."""
-    for href, label in re.findall(r'<a\b[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html or "", re.S | re.I):
-        if _CAREERS.search(href) or _CAREERS.search(strip_html(label)):
-            url = urljoin(site + "/", href)
-            if urlparse(url).scheme in ("http", "https"):
-                return url
     return None
 
 

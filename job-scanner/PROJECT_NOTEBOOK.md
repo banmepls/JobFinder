@@ -411,6 +411,132 @@ a fourth got 502 within a second, mirrors were worse (504 after 2 min, timeout) 
 countries are 18 s apart, and a country that still fails keeps its offset for the next run. ODbL: the page names
 the source. Countries are ticked on the run form (`company_countries`); Switzerland alone needs terms.
 
+**Israel and Cyprus: Wikidata plus the map; Comeet boards** (17 Nov 2026, `scrapers/wikidata_companies.py`,
+`scrapers/comeet.py`). The map is thin there (95 IL, 125 CY offices with a website), so `_find` merges
+Wikidata's companies first (public SPARQL, CC0): items of company kinds or with an industry, an English label,
+a website, not dissolved — 1,560 IL that day, query 47 s — tech-looking ones first (`_TECH` on description +
+industries), then by QID; then the map's offices, one per website host. uid `wd-Q123`. Wikidata's entries
+outlive companies (Cyota, sold 2005, still has its site listed); `_describe` drops any whose homepage does not
+answer. Region languages IL `he`, CY `el`; `OFFERED` gained `he`, `el`, `ru`, and `hebrew`/`greek` joined
+`_NAME_TO_CODE`, so "fluent Hebrew required" is caught by the job gate too. **Comeet**: most Israeli tech
+companies' openings load by script — Rounds' careers page showed "View Openings" and nothing else while six
+positions were open, so the careers-page model call found none. `comeet.board_of` finds the board in the
+homepage, the careers page or one link past it (`_comeet_behind`, two links at most) — a hosted-page link or
+the embed's `company-uid`/`company-name`, usually HTML-escaped — and the openings are read from Comeet's PUBLIC
+hosted pages (`comeet.com/jobs/<name>/<uid>`, `COMPANY_POSITIONS_DATA`; each position's page,
+`POSITION_DATA.custom_fields.details`), up to 15 per company, with their own location ("Poland, Remote") and
+description, and no model call. ⚠️ Not Comeet's careers API: it needs the token embedded in the company's
+page, and using that was refused as unauthorised access (17 Nov) — the hosted pages are what candidates browse.
+Monaco and Malta (same day) take the same route: Wikidata had 39 and 105 companies (Malta's a third tech,
+mostly online gaming and games studios); region languages MC `fr`, MT `mt`+`en`. First IL+CY run: 200 found,
+168 new and ranked, 25 of 40 sites, 29 openings added, 2 left out for language.
+
+**Website, careers page, job board, remote work — check version 2** (17-19 Nov 2026, `scrapers/careers.py`,
+`swiss_register.find_website`, `scheduler/companies._check`). Measured first, on the dev database: 69 of 219
+Swiss companies had a proven site; of 60 failures, 28 had no guessable domain, 9 a domain without the name, and
+23 a domain WITH the brand on it but no proof — small firms write "klarITy Solutions, 6312 Steinhausen", never
+"klarITy Solutions AG". So: `Sagl` stripped, umlauts tried both ways (ü→u, ü→ue), `www.` retried, the
+homepage's own legal/contact links followed (incl. "Rechtliches") before the fixed imprint paths, the UID
+matched however spaced or punctuated (`_UID_ANY`), and a third proof, **"name and town"**: the name without its
+legal form AND the registered town's first word on the same page — never the name alone, so a namesake abroad
+still fails. Re-checking 23 old failures found 5 (2 name and town, 2 name, 1 UID). Careers: of 170 sites, 86
+had no careers link, 11 of those had a careers page at a usual path; `careers.find_careers` probes 16 paths and
+careers./jobs. subdomains, skipping a "page not found" that answers 200 and a redirect back home; a link whose
+ADDRESS says careers beats one whose text does. Boards: 15 sites linked a job system, 11 of them showed the app
+no openings. `careers.board_of` finds Greenhouse (incl. the embed's `for=`), Lever, Ashby, Workable (new reader
+`ats._fetch_workable`, the public widget with `telecommuting`), Recruitee, SmartRecruiters, Personio,
+Teamtailor and Comeet on the homepage, the careers page or one link past it, and `_check_board` reads it
+directly — no model call — storing 15 openings, remote ones first. Workday, SuccessFactors, Pinpoint, HiBob and
+BambooHR (HTML only) are not read. **Remote work** (`companies.remote`, `remote_note`, `relocation`) is decided in
+code by `careers.remote_policy`: any remote opening (`matcher.detect_workplace` on location/title/description)
+-> remote; else the careers page's own words ("remote-first", "work from anywhere", "Télétravail", "home office"…)
+-> remote; hybrid likewise; "on-site" only when EVERY opening says so. Relocation/visa help is a flag. The page
+shows the label with its evidence and `?remote=1` lists only remote companies. `check_version` makes companies
+checked by version 1 due again (new ones first, best fit first); a re-check keeps a site it already has.
+
+**What kind of company, and would it hire you — check version 3** (19 Nov 2026, `scrapers/company_profile.py`,
+`matcher/companies.read_profile`, `wikidata_companies.facts`, `scheduler/companies._profile`). Measured first, on
+149 sites and 188 stored ads: 40 sites state a headcount but many are not the company's (a group's 3,400 or
+115,000, a script counter reading "0 People", a year read as a count); "profitable" was on 11 sites and **all 11
+meant the customer's profit**; one site said self-financed; ads say it in the company's voice ("founder led,
+profitable and growing"). Wikidata: headcount for 42 of 541, founding year 444, exchange 61, net profit 6. No free
+register gives a private company's accounts in CH, IL, CY, MT, MC or AT (Belgium's NBB API needs a subscription; the
+Dutch KVK open dataset has no P&L for small firms) — so profit is inferred, never certain. One scanning-model call
+per checked company in the user's languages reads homepage + up to 2 about/team pages + careers page + 3 job ads
+(`assemble`, per-section caps) and returns headcount/founded/funding/business, each with a quote. **The code keeps a
+fact only when** the quote is on the page (`on_page`: case, spacing, curly quotes, ellipsis tolerated), the number
+or year is IN the quote, the kind is on the list, and "profitable" is the company speaking of itself
+(`says_profitable`: a first-person/company subject, no customer/"help"/"make your" words in the 50 chars before,
+and the word used predicatively — "wir liefern profitable Lösungen" fails) or self-funded wording
+(`says_self_funded`). Counters drawn by script are read at their `data-target` (`page_text`). `merged` adds
+Wikidata (by item, or by `P856` website for map/register companies; host and QID validated before entering the
+SPARQL): its headcount over a site's group total, its latest positive net profit over "investors", never over what
+the company says itself. `save_company_profile` writes only facts read THIS time — a failed read wipes nothing —
+and a failed model call (`read_profile` -> None; 2 of the first 19 on the day, "Connection error") makes the
+check due again (`check_again`: `check_version = NULL`), else the profile would wait for the next version.
+**Would it hire you** needs no model: `queries.company_openings(threshold)` counts the company's stored openings
+scoring ≥ `copilot_min_score` — every hard gate (location, residency, language, seniority, years) already applied —
+and the newest posting date, now kept from the boards (`read_board`, Comeet `time_updated`). Page filters
+(`company_filters` JSON, `parse_filters`/`passes`): people from/to, founded ≥ N years, business kinds — these hide
+a company only on a KNOWN value; "only an opening that fits you" and "only profitable or self-funded" ask for
+evidence. Order "Most likely to hire you" (`hire_order`): fitting opening (best score), then a door open otherwise
+(open applications, remote, relocation), then fit. **Added by website** (`add_by_website`, uid `web-<host>`): for
+companies in no register, map or Wikidata — Rounds. A host already listed is marked `added` instead of duplicated
+(and un-dismissed); checked now in the background (`check_added`), whatever its fit, and again every run once 20 h
+have passed. `companies_to_check` order: the user's own, then **known website before Swiss ones still without one**
+(a known site yields openings and a profile; a Swiss site is found ~1 in 5), unchecked first, fit. Rounds on the
+day: fit 90, Comeet board, 6 openings, remote; business "product"; size and funding unknown — its own pages state
+neither.
+
+**Companies hiring remotely where the user lives — Himalayas** (19 Nov 2026, `scrapers/remote_hiring.py`,
+`scheduler/companies._remote`, table `remote_seen`). Rounds is in no register, map or Wikidata and Comeet publishes
+no list of its customers (its sitemap is marketing pages; `/jobs/` is a 404). Remotive's API ignores its company
+filter. Himalayas' public jobs search (`/jobs/api/search`) filters by `country=` (name or ISO code): 2,130 openings
+open to Armenia, 114 for "product manager"; 20 a page, newest first after a few featured; ~30 quick requests earn a
+429; company pages are behind a Cloudflare challenge, the jobs API is not. Rounds was NOT in the first 32 pages of the
+country walk, but WAS on page 2 for "Full Stack Engineer" — a title from the user's own saved searches. So a run
+(`company_remote_country` set on the page; blank = off) spends `REMOTE_BUDGET` 21 requests, 2 s apart: the newest
+page; the saved-search titles (`_search_phrases`, one per keyword line) taking turns across runs
+(`company_remote_title`), up to 3 pages each, 12 requests in all — a title cut short is searched first next time;
+then the walk (`company_remote_offset`, kept when busy, 0 at the end). Himalayas gives no website: `domain_candidates`
+tries a domain the ad names that carries the company's name (reduced to the registrable domain:
+careers.rounds.com -> rounds.com), then name + .com/.io/.ai/.co/.app/.dev; `names_company` keeps it only when the
+homepage's title or og:site_name holds the name's first two non-legal words (25 of 40 in a sample; a parked domain or
+a namesake with another title fails). No job-system skip list: a domain must carry the company's name, which already
+keeps out comeet.com or lever.co — and a list would have skipped greenhouse.io for Greenhouse. The company joins as
+`web-<host>`, country '' (head office unknown — its site language decides), `found_via` 'Himalayas', `found_note`
+"Remote openings open to <country>: <titles>"; a host already listed is not added twice. `remote_seen` keeps every
+slug looked at: for good when it became a company, 30 days when no site was found. Then ranking, the check and the
+profile treat it like any other company. Live on a copy of the dev DB (Armenia, Rounds removed): run 1 added 41
+companies, run 2 added 36 and Rounds among them, through "Full Stack Engineer". It also took ww38.binance.dev - a
+parked domain titled "binance.dev" - so `parked` now refuses a ww<digits> host, a title that is only the domain, or
+one offering it for sale. A guessed domain can still be a namesake (alpaca.com for Alpaca): the proof is shown.
+
+**France from its register; Canada from Wikidata** (19 Nov 2026, `scrapers/french_register.py`,
+`wikidata_companies.BIG`). Both countries are too big for the existing paths: on the day the map's whole-country
+query failed for both (502), per region it answered for Île-de-France (1,751 offices, 102 s) but not for
+Auvergne-Rhône-Alpes or Ontario (502) and gave Quebec nothing after 245 s; Wikidata's company query timed out (504
+at 65 s) for both. **France**: the government's "Recherche d'entreprises" API (INSEE Sirene + RNE, Licence Ouverte,
+7 req/s, no key) answers in a second, filtered by NAF code (`ACTIVITIES`: software publishing 58.2x, IT 62.0x, data
+63.1x — the app's scope, as `OFFICE_TYPES` is the map's) and INSEE staff band (`bands_for` the page's size filter,
+default 50-249): 1,286 active companies. Each brings its band, its creation date and, for most, its latest accounts
+(`finances`: revenue and net result) — `profile_of` turns them into headcount/headcount_max ("100-199 staff (French
+register, 2024)"), founded, and funding "profitable" or **"loss"** with "Accounts 2024: net loss €1.2M on €41.9M
+revenue". No website in the register: `find_website` tries each name (acronym, trade names, legal name minus SAS,
+SARL, Groupe...) as .fr/.com, bare and www., and keeps a site only on the **SIREN** (`siren_on`: digits joined across
+spaces, dots and NBSP; alone, as the head of a 14-digit SIRET or the tail of an 11-digit VAT number — not anywhere
+inside a longer number, "Capital social 1 387 495 799 €" is not it) on the homepage, its legal links or the usual
+mentions-légales paths, or the name next to the registered town. 19 of 40 in a sample; misses were mostly French
+branches of big groups (Oracle, Equinix, T-Systems). An entry without a proven site is left out; `_find` now returns
+(rows, entries READ) so the walk (`company_offsets["FR"]`, `FR_PAGE` 50 a run) moves past it. `_describe` keeps the
+homepage already read and the proof ("SIREN", not "map"). The register's facts are saved at once, and on every check
+`french_register.profiles` re-reads them by SIREN — newer accounts may have been filed — as `merged(..., official)`,
+which **outweighs everything**: accounts showing a loss beat a page that says "profitable". A staff band hides a
+company only when it lies wholly outside the size asked for (`passes` reads `headcount_max`). uid `FR<siren>`, link
+to annuaire-entreprises.data.gouv.fr; region language French. **Canada**: Wikidata with the optimiser hint and item
+kind first (`company_query` for `BIG`): 3,808 companies in 14 s; no industry labels or head-office town (they cost the
+time), and the map is not asked. Region language English, French and English for Quebec postcodes (G, H, J).
+
 ⚠️ **Recency floor.** LinkedIn is filtered server-side by `f_TPR`; API sources are filtered locally by
 `_too_old`. With `tpr_seconds=86400` one real scan dropped **1014 of 1014** remotive/jobicy/remoteok cards as
 "too old" — those boards publish a handful of matching roles per *week*. `_API_MIN_WINDOW = 7*86400` floors the

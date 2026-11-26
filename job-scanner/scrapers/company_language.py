@@ -23,7 +23,9 @@ from scrapers.base import strip_html
 _CANTON_LANGUAGE = {"GE": "fr", "VD": "fr", "NE": "fr", "JU": "fr", "FR": "fr", "VS": "fr",
                     "TI": "it"}
 # Luxembourg's administration works in French and German alike.
-_COUNTRY_LANGUAGES = {"AT": ["de"], "NL": ["nl"], "LU": ["fr", "de"]}
+# Malta's administration and business work in Maltese and English alike.
+_COUNTRY_LANGUAGES = {"AT": ["de"], "NL": ["nl"], "LU": ["fr", "de"], "IL": ["he"], "CY": ["el"],
+                      "MC": ["fr"], "MT": ["mt", "en"], "FR": ["fr"]}
 _HTML_LANG = re.compile(r"<html\b[^>]*\blang=[\"']?([a-z]{2})\b", re.I)
 _HREFLANG = re.compile(r"\bhreflang=[\"']?([a-z]{2})\b", re.I)
 _LANG_PATH = re.compile(r"\bhref=[\"'](?:https?://[^\"'/]+)?/(en|fr|de|it|nl)(?:[/\"'?#])", re.I)
@@ -58,6 +60,10 @@ def region_languages(company: dict) -> list[str]:
         return [code] if code else []
     if country == "BE":
         return belgian_languages(company.get("postcode"))
+    if country == "CA":
+        # Quebec's postcodes start with G, H or J: French there, English
+        # elsewhere - and English too in Quebec, where business is bilingual.
+        return ["fr", "en"] if (company.get("postcode") or "")[:1].upper() in ("G", "H", "J") else ["en"]
     return list(_COUNTRY_LANGUAGES.get(country, []))
 
 

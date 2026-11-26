@@ -17,10 +17,13 @@
 <div class="card">
   <p class="hint" style="margin-top:0;">Companies that do the kind of work your CV shows - including
     the ones that hire without posting on any job board. Swiss companies come from the commercial
-    register, found by their registered purpose; Austrian and Benelux ones from OpenStreetMap's
-    offices, read off their own homepage. Each is ranked against your CV; for the best matches the
-    app reads their careers page, adds any openings to your Jobs list, and lets you approach the
-    rest directly.</p>
+    register, found by their registered purpose; French ones from the French register (software and
+    IT services, with their staff band and published accounts); Austrian and Benelux ones from
+    OpenStreetMap's offices, and Israeli, Cypriot, Monegasque, Maltese and Canadian ones from Wikidata
+    as well, each read off its own homepage.
+    Each is ranked against your CV; for the best matches the app reads their careers page
+    (Comeet boards included), adds any openings to your Jobs list, and lets you approach the rest
+    directly.</p>
 
   <form method="post" action="/companies/run">
     <div class="field">
@@ -40,6 +43,15 @@
       <textarea id="terms" name="terms" rows="6"
                 placeholder="software&#10;informatique&#10;künstliche intelligenz">{{ terms }}</textarea>
     </div>
+    <div class="field">
+      <label for="remote_country">Anywhere: companies hiring remotely in</label>
+      <p class="hint">Companies with remote openings open to people in this country - wherever the company
+        itself is, and whether or not any register lists it - found through their openings on Himalayas.
+        Each run reads the newest ones and those for your saved searches' job titles, and goes a little
+        further through the rest. Leave blank to switch it off.</p>
+      <input id="remote_country" name="remote_country" type="text" value="{{ remote_country or remote_country_hint }}"
+             placeholder="Country, in English" style="max-width:280px;">
+    </div>
     <div class="actions">
       <button class="btn" type="submit" {% if run.running %}disabled{% endif %}>Find companies</button>
       <button class="btn secondary" type="submit" formaction="/companies/terms"
@@ -54,7 +66,9 @@
   {% elif run.finished_at %}
     <p class="hint" data-run="done">{% if run.error %}<strong>Stopped:</strong> {{ run.error }}{% else %}Last run:
       {{ run.found }} found ({{ run.new }} new), {{ run.ranked }} ranked,
-      {{ run.sites }} of {{ run.checked }} websites found, {{ run.openings }} openings added to your Jobs{% if run.foreign %}
+      {{ run.sites }} of {{ run.checked }} websites found, {{ run.openings }} openings added to your Jobs{% if run.remote_new %},
+      {{ run.remote_new }} new compan{{ 'y' if run.remote_new == 1 else 'ies' }} hiring remotely in your country{% endif %}{% if run.remote_busy %}
+      (Himalayas was busy: the next run goes on from there){% endif %}{% if run.foreign %}
       ({{ run.foreign }} left out: written in or asking for a language you did not tick){% endif %}.
       {% if run.map_errors %}The map service did not answer for {{ run.map_errors|join(', ') }}: the next run tries again.{% endif %}
       Run again to take the next companies.{% endif %}</p>
@@ -104,6 +118,71 @@
   </form>
 </div>
 
+<div class="card">
+  <form method="post" action="/companies/add">
+    <div class="field" style="margin-bottom:0;">
+      <label for="website">Add a company you know</label>
+      <p class="hint">A company no register, map or Wikidata lists - type its website. It is checked now
+        and again on every run: its careers page, its openings, its size and how it earns its money.</p>
+      <div class="actions" style="margin-top:4px;">
+        <input id="website" name="website" type="text" placeholder="rounds.com" style="max-width:280px;">
+        <select name="country" aria-label="Country">
+          {% for code, name in countries.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+          <option value="">Elsewhere</option>
+        </select>
+        <button class="btn secondary" type="submit" {% if run.running %}disabled{% endif %}>Add</button>
+      </div>
+      {% if added %}<p class="hint" data-added="{{ added }}">
+        {% if added == 'added' %}Added - it is being checked now; reload in a minute.
+        {% elif added == 'known' %}It was in the list already. It is now checked first, on every run.
+        {% else %}That address did not answer as a website - check it and try again.{% endif %}</p>{% endif %}
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <form method="post" action="/companies/filters">
+    <div class="field">
+      <label>What kind of company</label>
+      <p class="hint">Read off each company's own pages - homepage, about page, careers page, job ads -
+        and Wikidata, and kept only where the page says it. A company whose size, age or business is
+        not known yet is never hidden by these.</p>
+      <div class="actions" style="margin-top:4px; flex-wrap:wrap;">
+        <label class="check">People from <input type="number" name="size_min" min="1" value="{{ filters.size_min or '' }}" style="width:80px;" placeholder="50"></label>
+        <label class="check">to <input type="number" name="size_max" min="1" value="{{ filters.size_max or '' }}" style="width:80px;" placeholder="250"></label>
+        <label class="check">Founded at least <input type="number" name="min_age" min="1" value="{{ filters.min_age or '' }}" style="width:60px;" placeholder="5"> years ago</label>
+      </div>
+    </div>
+    <div class="field">
+      <label>How it earns its money</label>
+      <div class="checks">
+        {% for code, label in business_labels.items() %}
+          <label class="check"><input type="checkbox" name="business" value="{{ code }}"
+            {% if filters.business is none or code in filters.business %}checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="field" style="margin-bottom:0;">
+      <div class="checks">
+        <label class="check"><input type="checkbox" name="only_fitting" value="1" {% if filters.only_fitting %}checked{% endif %}>
+          Only companies with an opening that fits you (scored {{ threshold }}+ against your CV)</label>
+        <label class="check"><input type="checkbox" name="only_profitable" value="1" {% if filters.only_profitable %}checked{% endif %}>
+          Only companies that say they are profitable or self-funded</label>
+      </div>
+      <div class="actions" style="margin-top:6px;">
+        <select name="sort" aria-label="Order">
+          <option value="fit" {% if filters.sort == 'fit' %}selected{% endif %}>Best fit with your CV first</option>
+          <option value="hire" {% if filters.sort == 'hire' %}selected{% endif %}>Most likely to hire you first</option>
+        </select>
+        <button class="btn secondary" type="submit">Save filters</button>
+        {% if filtering %}<button class="btn secondary" type="submit" name="clear" value="1">Clear filters</button>{% endif %}
+      </div>
+      <p class="hint">"Most likely to hire you" puts first the companies with an opening that fits you, best
+        score first; then those that welcome unsolicited applications, hire remotely or help with relocation.</p>
+    </div>
+  </form>
+</div>
+
 {% if hidden or show_all %}
 <p class="hint" data-hidden="{{ hidden }}">
   {% if show_all %}Showing every company, in every language. <a href="/companies">Only the ones in my languages</a>
@@ -112,6 +191,17 @@
     <a href="/companies?show=all">Show them</a>{% endif %}
 </p>
 {% endif %}
+
+{% if filtering %}
+<p class="hint" data-filtered="{{ filtered }}">{{ filtered }} more hidden by your filters.</p>
+{% endif %}
+
+<p class="hint" data-remote="{{ remote_count }}">
+  {% if only_remote %}Showing only the {{ companies|length }} that hire remotely.
+    <a href="/companies{{ '?show=all' if show_all }}">Show every company</a>
+  {% else %}{{ remote_count }} of these hire remotely - seen in their openings or on their careers page.
+    {% if remote_count %}<a href="/companies?remote=1{{ '&show=all' if show_all }}">Only those</a>{% endif %}{% endif %}
+</p>
 
 {% if companies %}
 <div class="table-wrap">
@@ -125,10 +215,24 @@
         <td><span class="pill {{ fit_class(c.fit) }}">{{ c.fit if c.fit is not none else '—' }}</span></td>
         <td>
           <a class="title" href="{{ company_link(c.uid) }}" target="_blank" rel="noopener"
-             title="{{ 'Entry in the federal UID register' if c.country == 'CH' else 'The office on OpenStreetMap' }}">{{ c.name }}</a>
+             title="{{ ('Their website - found through its remote openings' if c.found_via else 'Their website - you added it') if c.uid.startswith('web-') else 'Entry in the French company register' if c.uid.startswith('FR') else ('The company on Wikidata' if c.uid.startswith('wd-') else ('Entry in the federal UID register' if c.country == 'CH' else 'The office on OpenStreetMap')) }}">{{ c.name }}</a>
           <div class="muted" style="font-size:12.5px;">{{ c.town or '' }}{% if c.canton %} · {{ c.canton }}{% endif %} · {{ countries.get(c.country, c.country) }}
             {% if c.langs %}· <span data-langs="{{ c.langs|join(',') }}" title="Language seen on their {{ c.lang_source }}">{{ c.langs|join(', ')|upper }} ({{ c.lang_source }})</span>{% endif %}</div>
           {% if c.fit_reason %}<div class="muted" style="font-size:12.5px; max-width:320px;">{{ c.fit_reason }}</div>{% endif %}
+          {% if c.found_note %}<div class="muted" style="font-size:12.5px; max-width:320px;" data-found="{{ c.found_via }}">{{ c.found_note }}</div>{% endif %}
+          {% if c.headcount or c.founded or c.funding or c.business %}
+          <div style="font-size:12.5px; max-width:320px;" data-profile="{{ c.uid }}">
+            {%- set bits = [] -%}
+            {%- if c.headcount and c.headcount_max and c.headcount_max != c.headcount -%}{%- set _ = bits.append(('{:,}'.format(c.headcount) ~ '–' ~ '{:,}'.format(c.headcount_max) ~ ' people', c.headcount_note, False)) -%}
+            {%- elif c.headcount -%}{%- set _ = bits.append(('{:,}'.format(c.headcount) ~ (' in the whole group' if c.headcount_group else ' people'), c.headcount_note, False)) -%}{%- endif -%}
+            {%- if c.founded -%}{%- set _ = bits.append(('founded ' ~ c.founded, c.founded_note, False)) -%}{%- endif -%}
+            {%- if c.business -%}{%- set _ = bits.append((business_labels.get(c.business, c.business), c.business_note, False)) -%}{%- endif -%}
+            {%- if c.funding -%}{%- set _ = bits.append((funding_labels.get(c.funding, c.funding), c.funding_note, c.funding in ('profitable', 'self-funded'))) -%}{%- endif -%}
+            {%- for label, note, good in bits -%}
+              {% if not loop.first %} · {% endif %}<span title="{{ note or '' }}"{% if good %} class="pill score-green" data-funding="{{ c.funding }}"{% elif label == funding_labels.get('loss') and c.funding == 'loss' %} class="pill score-red" data-funding="loss"{% endif %}>{{ label }}</span>
+            {%- endfor -%}
+          </div>
+          {% endif %}
         </td>
         <td class="muted" style="font-size:12.5px; max-width:380px;" title="{{ c.purpose }}">
           {{ (c.purpose or '')[:180] }}{% if (c.purpose or '')|length > 180 %}…{% endif %}</td>
@@ -137,7 +241,13 @@
             <a href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website.split('//')[-1] }}</a>
             {% if c.careers_url %}<div><a href="{{ c.careers_url }}" target="_blank" rel="noopener">Careers page</a>
               {% if c.openings %} · {{ c.openings }} opening{{ 's' if c.openings > 1 }} in your Jobs{% elif c.openings == 0 %} · nothing posted{% if mine %} in your languages{% endif %}{% endif %}</div>{% endif %}
+            {% if c.fitting %}<div data-fitting="{{ c.fitting }}"><span class="pill score-green">{{ c.fitting }} opening{{ 's' if c.fitting > 1 }} fit{{ 's' if c.fitting == 1 }} you</span>
+              <span class="muted">best {{ c.fitting_best }}{% if c.newest %} · newest posted {{ c.newest }}{% endif %}</span></div>
+            {% elif c.newest %}<div class="muted">Newest opening posted {{ c.newest }}</div>{% endif %}
             {% if c.open_applications %}<div class="muted">Welcomes unsolicited applications</div>{% endif %}
+            {% if c.remote %}<div data-work="{{ c.remote }}"><span class="pill {{ 'score-green' if c.remote == 'remote' else ('score-yellow' if c.remote == 'hybrid' else 'score-red') }}">{{ {'remote': 'Remote', 'hybrid': 'Hybrid', 'on-site': 'On-site'}[c.remote] }}</span>
+              <span class="muted">{{ c.remote_note or '' }}</span></div>{% endif %}
+            {% if c.relocation %}<div class="muted" data-relocation="1">Mentions relocation or visa help</div>{% endif %}
           {% elif c.checked_at %}<span class="muted">Not found</span>
           {% elif c.fit is not none and c.fit >= min_fit %}<span class="muted">Next run</span>
           {% else %}<span class="muted">—</span>{% endif %}
