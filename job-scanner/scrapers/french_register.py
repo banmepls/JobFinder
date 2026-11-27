@@ -147,16 +147,18 @@ def _ascii(text: str | None) -> str:
     return unicodedata.normalize("NFKD", (text or "").lower()).encode("ascii", "ignore").decode()
 
 
-def domain_candidates(names: list[str]) -> list[str]:
-    """Domains a company is likely to own, from each of its names: .fr first."""
+def domain_candidates(names: list[str], forms: re.Pattern = _FORMS,
+                      tlds: tuple[str, ...] = ("fr", "com")) -> list[str]:
+    """Domains a company is likely to own, from each of its names: the
+    country's own ending first (.fr by default)."""
     cores: list[str] = []
     for name in names:
         base = re.sub(r"\(.*?\)", " ", _ascii(name).replace("&", " "))
-        words = re.findall(r"[a-z0-9]+", _FORMS.sub(" ", base)) or re.findall(r"[a-z0-9]+", base)[:1]
+        words = re.findall(r"[a-z0-9]+", forms.sub(" ", base)) or re.findall(r"[a-z0-9]+", base)[:1]
         if words:
             cores += ["".join(words), "-".join(words), words[0], "".join(words[:2])]
     cores = [c for c in dict.fromkeys(cores) if len(c) >= 3]
-    return [f"{core}.{tld}" for core in cores for tld in ("fr", "com")][:10]
+    return [f"{core}.{tld}" for core in cores for tld in tlds][:10]
 
 
 def siren_on(text: str | None, siren: str) -> bool:
@@ -172,7 +174,8 @@ def siren_on(text: str | None, siren: str) -> bool:
     return False
 
 
-def name_and_town(text: str | None, names: list[str], town: str | None) -> bool:
+def name_and_town(text: str | None, names: list[str], town: str | None,
+                  forms: re.Pattern = _FORMS) -> bool:
     """One of the company's names without its legal form, and its registered
     town, on the same page."""
     towns = [w for w in re.findall(r"[a-z]+", _ascii(town)) if len(w) >= 3][:1]
@@ -183,18 +186,21 @@ def name_and_town(text: str | None, names: list[str], town: str | None) -> bool:
     if not re.search(rf"(?<![a-z]){re.escape(towns[0])}(?![a-z])", page):
         return False
     for name in names:
-        brand = re.sub(r"[^a-z0-9]", "", _FORMS.sub(" ", _ascii(name)))
+        brand = re.sub(r"[^a-z0-9]", "", forms.sub(" ", _ascii(name)))
         if len(brand) >= 4 and brand in flat:
             return True
     return False
 
 
-async def find_website(client, names: list[str], siren: str, town: str | None) -> dict | None:
-    """{"site", "proof", "home"} - proof "SIREN" or "name and town" - or None.
-    Each domain bare and with www.; the proof looked for on the homepage, then
-    on the legal and contact pages it links to, then where legal notices usually
-    live."""
-    for domain in domain_candidates(names):
+async def find_website(client, names: list[str], siren: str, town: str | None, *,
+                       forms: re.Pattern = _FORMS, tlds: tuple[str, ...] = ("fr", "com"),
+                       number: str = "SIREN", legal_paths: tuple[str, ...] = _LEGAL_PATHS) -> dict | None:
+    """{"site", "proof", "home"} - proof `number` ("SIREN") or "name and town"
+    - or None. Each domain bare and with www.; the proof looked for on the
+    homepage, then on the legal and contact pages it links to, then where legal
+    notices usually live. Norway's register uses it too: its organisation
+    number is nine digits as well, printed alone or inside the VAT number."""
+    for domain in domain_candidates(names, forms, tlds):
         home = await register._html(client, f"https://{domain}") or \
             await register._html(client, f"https://www.{domain}")
         if home is None:
@@ -204,7 +210,7 @@ async def find_website(client, names: list[str], siren: str, town: str | None) -
         legal = [u for t, u in register.page_links(home.text, str(home.url), limit=200)
                  if register._LEGAL_LINK.search(t) or register._LEGAL_LINK.search(u)]
         tried: set[str] = set()
-        for url in [None, *legal[:3], *(f"{urlparse(site).scheme}://{host}{p}" for p in _LEGAL_PATHS)]:
+        for url in [None, *legal[:3], *(f"{urlparse(site).scheme}://{host}{p}" for p in legal_paths)]:
             if url is not None and (url in tried or urlparse(url).hostname != host):
                 continue
             if url is not None:
@@ -213,8 +219,8 @@ async def find_website(client, names: list[str], siren: str, town: str | None) -
             if page is None:
                 continue
             if siren_on(strip_html(page.text), siren):
-                return {"site": site, "proof": "SIREN", "home": home.text}
-            if name_and_town(page.text, names, town):
+                return {"site": site, "proof": number, "home": home.text}
+            if name_and_town(page.text, names, town, forms):
                 return {"site": site, "proof": "name and town", "home": home.text}
     return None
 

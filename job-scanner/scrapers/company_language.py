@@ -25,7 +25,10 @@ _CANTON_LANGUAGE = {"GE": "fr", "VD": "fr", "NE": "fr", "JU": "fr", "FR": "fr", 
 # Luxembourg's administration works in French and German alike.
 # Malta's administration and business work in Maltese and English alike.
 _COUNTRY_LANGUAGES = {"AT": ["de"], "NL": ["nl"], "LU": ["fr", "de"], "IL": ["he"], "CY": ["el"],
-                      "MC": ["fr"], "MT": ["mt", "en"], "FR": ["fr"]}
+                      "MC": ["fr"], "MT": ["mt", "en"], "FR": ["fr"], "NO": ["no"], "DK": ["da"],
+                      "SE": ["sv"], "DE": ["de"]}
+# Norwegian sites declare Bokmål or Nynorsk; both are Norwegian here.
+_SAME_LANGUAGE = {"nb": "no", "nn": "no"}
 _HTML_LANG = re.compile(r"<html\b[^>]*\blang=[\"']?([a-z]{2})\b", re.I)
 _HREFLANG = re.compile(r"\bhreflang=[\"']?([a-z]{2})\b", re.I)
 _LANG_PATH = re.compile(r"\bhref=[\"'](?:https?://[^\"'/]+)?/(en|fr|de|it|nl)(?:[/\"'?#])", re.I)
@@ -74,7 +77,7 @@ def page_language(html: str | None) -> str | None:
     if code is None:
         m = _HTML_LANG.search(html or "")
         code = m.group(1).lower() if m else None
-    return code
+    return _SAME_LANGUAGE.get(code, code)
 
 
 def site_languages(html: str | None) -> list[str]:
@@ -83,7 +86,7 @@ def site_languages(html: str | None) -> list[str]:
     found = [page_language(html)]
     found += [c.lower() for c in _HREFLANG.findall(html or "")]
     found += [c.lower() for c in _LANG_PATH.findall(html or "")]
-    return list(dict.fromkeys(c for c in found if c))
+    return list(dict.fromkeys(_SAME_LANGUAGE.get(c, c) for c in found if c))
 
 
 def company_languages(company: dict) -> tuple[list[str], str]:

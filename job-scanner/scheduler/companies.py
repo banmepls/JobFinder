@@ -24,27 +24,36 @@ import providers
 from db import queries
 from matcher import companies as ai
 from matcher import language
-from scrapers import (careers, company_language, french_register, osm_offices, remote_hiring,
-                      wikidata_companies)
+from scrapers import (careers, company_language, french_register, norway_register, osm_offices,
+                      remote_hiring, wikidata_companies)
 from scrapers import company_profile as profile
 from scrapers import swiss_register as register
 from scrapers.base import JobListing, strip_html
 
 logger = logging.getLogger(__name__)
 
-# Switzerland from its register; France from its register too, websites found
-# and proven; the rest from the map and, where it holds too few - Canada
-# included, too big for the map - Wikidata.
-COUNTRY_NAMES = {"CH": "Switzerland", "FR": "France", **osm_offices.COUNTRIES, "CA": "Canada"}
+# Switzerland from its register; France and Norway from theirs too, with staff
+# and accounts; the rest from the map and, where it holds too few - Canada and
+# Germany included, too big for the map - Wikidata.
+COUNTRY_NAMES = {"CH": "Switzerland", "FR": "France", "NO": "Norway", **osm_offices.COUNTRIES,
+                 "CA": "Canada", "DE": "Germany"}
 PAGE = 200          # register matches taken per run
 # Map offices taken per country per run. Each costs a homepage fetch before it
 # can be ranked, so fewer than the register's 200.
 OSM_PAGE = 100
 # French register entries per run: each costs a website search (up to ~14
-# requests) before it can be ranked.
+# requests) before it can be ranked. Norway's: an accounts lookup each, and a
+# website search for those without one on record.
 FR_PAGE = 50
+NO_PAGE = 50
 MIN_FIT = 60        # ranked at least this well before a website is looked for
-CHECK_LIMIT = 40    # websites checked per run - each costs up to ~14 requests
+# Companies checked per run, and how many at a time. Measured 26 Nov 2026: 40
+# a run, one at a time, left 1,700 good fits waiting - some 40 days of daily
+# runs - and the check is where a website, a careers page, openings and remote
+# work are found. Each costs up to ~30 page requests and one or two model calls;
+# the calls stay one at a time, _PACE apart, whatever runs side by side.
+CHECK_LIMIT = 150
+CHECK_PARALLEL = 6
 # The version of the website and careers check. Raising it makes every company
 # checked by an older one due again, best fit first after the new ones.
 # 2 (17 Nov 2026): more ways to prove a Swiss site, careers pages at the usual
@@ -69,6 +78,21 @@ REMOTE_TITLE_PAGES = 3
 REMOTE_TITLE_BUDGET = 12
 REMOTE_NEW = 60
 REMOTE_PACE = 2.0
+
+# The model's turn: one call at a time across companies checked side by side,
+# _PACE seconds apart. Rebuilt per event loop - a lock belongs to one.
+_turn: dict = {"lock": None, "loop": None, "last": 0.0}
+
+
+async def _model_turn() -> None:
+    loop = asyncio.get_running_loop()
+    if _turn["loop"] is not loop:
+        _turn.update(lock=asyncio.Lock(), loop=loop, last=0.0)
+    async with _turn["lock"]:
+        wait = _turn["last"] + _PACE - loop.time()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _turn["last"] = loop.time()
 
 # Automatic runs. A check every half hour rather than a fixed time of day: the
 # desktop app is open when the user has it open, and a run due while it was
@@ -104,7 +128,8 @@ def link(uid: str) -> str:
     if web:
         return f"https://{web.group(1)}"
     return (osm_offices.element_url(uid) or wikidata_companies.item_url(uid)
-            or french_register.register_url(uid) or register.register_url(uid))
+            or french_register.register_url(uid) or norway_register.register_url(uid)
+            or register.register_url(uid))
 
 
 def _where(company: dict) -> str:
@@ -214,7 +239,6 @@ async def _check_many(to_check: list[dict], ai_kw: dict, mine: set[str]) -> None
     from scheduler import jobs as sched
 
     _set(stage="Looking for their websites and careers pages", total=len(to_check))
-    stored = 0
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=True,
                                  headers={"User-Agent": "Mozilla/5.0 (JobFinder company check)"}) as client:
         # Websites six at a time - plain page fetches; the model calls after
@@ -238,14 +262,28 @@ async def _check_many(to_check: list[dict], ai_kw: dict, mine: set[str]) -> None
         # One question to Wikidata for the lot: by item, or by website.
         wd = await wikidata_companies.facts(
             [{"uid": c["uid"], "website": s["site"] if s else c.get("website")} for c, s in found])
-        # France: the register's staff band, founding date and latest accounts.
-        official = await french_register.profiles([c["uid"] for c, _ in found])
-        for company, site in found:
-            seen: dict = {}
-            stored += await _check(client, company, site, ai_kw, mine, seen)
-            await _profile(client, company, site, seen, ai_kw, mine, wd.get(company["uid"]),
-                           official.get(company["uid"]))
-            _set(checked=_state["checked"] + 1)
+        # France and Norway: the register's staff, founding date and latest accounts.
+        uids = [c["uid"] for c, _ in found]
+        official = {**await french_register.profiles(uids), **await norway_register.profiles(uids)}
+        # CHECK_PARALLEL companies at a time: careers pages, boards and job ads
+        # are fetched side by side, and the model calls take turns
+        # (_model_turn). One company failing does not stop the others.
+        checking = asyncio.Semaphore(CHECK_PARALLEL)
+
+        async def check_one(company: dict, site) -> int:
+            async with checking:
+                try:
+                    seen: dict = {}
+                    added = await _check(client, company, site, ai_kw, mine, seen)
+                    await _profile(client, company, site, seen, ai_kw, mine, wd.get(company["uid"]),
+                                   official.get(company["uid"]))
+                except Exception as exc:  # noqa: BLE001 - its check stays due for the next run
+                    logger.warning("Checking %s failed: %s", company.get("name"), exc)
+                    added = 0
+                _set(checked=_state["checked"] + 1)
+                return added
+
+        stored = sum(await asyncio.gather(*(check_one(c, s) for c, s in found)))
     if stored:
         _set(stage="Scoring the openings found")
         await sched.process_new_jobs(force=True)
@@ -431,6 +469,8 @@ async def _find(country: str, offset: int, sizes=(None, None)) -> tuple[list[dic
     together where the map alone holds too few; the map's elsewhere."""
     if country == "FR":
         return await french_register.find_companies(FR_PAGE, offset, sizes)
+    if country == "NO":
+        return await norway_register.find_companies(NO_PAGE, offset, sizes)
     if country in wikidata_companies.COUNTRIES:
         rows = await wikidata_companies.find_companies(country, OSM_PAGE, offset)
     else:
@@ -546,9 +586,9 @@ async def _check(client, company: dict, site: dict | None, ai_kw: dict,
     careers_lang = company_language.page_language(html)
     read = None
     if not mine or careers_lang is None or careers_lang in mine:
+        await _model_turn()
         read = await ai.read_careers_page(careers_text, register.page_links(html, url),
                                           company["name"], **ai_kw)
-        await asyncio.sleep(_PACE)
     openings = list(read["openings"]) if read else []
     stored, kept = await _store_all(client, company, openings, url, html, mine)
     seen["ads"] = [o.get("description") or "" for o in openings[:3]]
@@ -671,8 +711,8 @@ async def _profile(client, company: dict, site: dict | None, seen: dict, ai_kw: 
         sections += [("JOB AD", ad) for ad in seen.get("ads", [])[:3]]
         text = profile.assemble(sections)
         if text:
+            await _model_turn()
             read = await ai.read_profile(text, company["name"], **ai_kw)
-            await asyncio.sleep(_PACE)
     facts = profile.merged(profile.from_reading(read, text or ""), wd, official)
     await queries.save_company_profile(company["uid"], facts)
     if text and read is None:

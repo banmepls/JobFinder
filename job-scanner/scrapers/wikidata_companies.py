@@ -28,13 +28,17 @@ SOURCE_NOTE = "Wikidata (CC0)"
 # Monaco and Malta are small enough that the map alone finds next to nothing:
 # 39 and 105 companies on Wikidata on 17 Nov 2026 (Malta's mostly online
 # gaming and games studios).
-COUNTRIES = {"IL": "Q801", "CY": "Q229", "MC": "Q235", "MT": "Q233", "CA": "Q16"}
-# Too big for the query above and for the map: measured 19 Nov 2026, Canada's
-# full query timed out (504 after 65 s) and so did the map's whole country and
-# Ontario (502). Read item kind first, with the optimiser told to keep that
-# order, the same companies come back in 14 s - 3,808 for Canada. No industry
-# labels or head-office town: they cost the time. The map is not asked.
-BIG = {"CA"}
+COUNTRIES = {"IL": "Q801", "CY": "Q229", "MC": "Q235", "MT": "Q233", "CA": "Q16",
+             "DK": "Q35", "SE": "Q34", "DE": "Q183"}
+# Too big for the full query: measured 19 and 27 Nov 2026, it timed out (504
+# after 65 s) for Canada, Sweden and Germany and took 45 s for Denmark. Read
+# item kind first, with the optimiser told to keep that order, they come back
+# in 14-39 s: Canada 3,808, Sweden 2,209, Germany 10,714. No industry labels or
+# head-office town: they cost the time.
+LIGHT = {"CA", "DK", "SE", "DE"}
+# Not asked of the map either: the whole country failed there (Canada), or is
+# far too big for it (Germany) - Wikidata alone holds thousands.
+NO_MAP = {"CA", "DE"}
 # What makes an item a company: business, company, enterprise, public company,
 # private company, software company, video game developer, technology company,
 # and two more kinds of firm - or simply having an industry.
@@ -51,7 +55,7 @@ _UID = re.compile(r"wd-(Q\d{1,12})")
 
 def company_query(country: str) -> str:
     kinds = " ".join(f"wd:{k}" for k in _KINDS)
-    if country in BIG:
+    if country in LIGHT:
         return f"""
 SELECT ?c ?name ?site ?desc WHERE {{
   hint:Query hint:optimizer "None" .
@@ -118,7 +122,7 @@ async def find_companies(country: str, limit: int, offset: int) -> list[dict]:
         r.raise_for_status()
         found = companies(r.json()["results"]["bindings"], country)
         try:
-            mapped = [] if country in BIG else await osm_offices.all_offices(country)
+            mapped = [] if country in NO_MAP else await osm_offices.all_offices(country)
         except Exception:  # noqa: BLE001 - the map is the smaller half; Wikidata alone will do
             mapped = []
     return merge([found, mapped])[offset:offset + limit]

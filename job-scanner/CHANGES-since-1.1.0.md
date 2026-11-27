@@ -958,6 +958,19 @@ A French company is listed once its website is found and shows its SIREN, or
 its name next to its registered town. Canadian companies come from Wikidata;
 those in Quebec count as working in French and English.
 
+**More companies checked, faster.** Each run now checks up to 150 companies
+instead of 40, six at a time - it is the check that finds a company's website,
+careers page, openings and whether it hires remotely - and a Swiss company's
+website is now also looked for on .swiss, .io, .ai, .tech, .digital and .net,
+where many young tech firms are.
+
+**Norway, Denmark, Sweden and Germany.** Norwegian companies come from the
+Norwegian registers - software and IT services companies of the size you set,
+each with its exact staff count, its website, the year it was founded and its
+latest accounts, profit or loss. Danish, Swedish and German companies come from
+Wikidata, Danish and Swedish ones from the map as well. Danish, Norwegian and
+Swedish can now be ticked among the languages you work in.
+
 ## Still open
 
 - **The office check is blind on half the shortlist** and the authoritative

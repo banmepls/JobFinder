@@ -31,7 +31,8 @@ SOURCE_NOTE = "© OpenStreetMap contributors (ODbL), via the Overpass API"
 # Monaco and Malta are small: all four get Wikidata's companies as well - see
 # scrapers/wikidata_companies.py.
 COUNTRIES = {"AT": "Austria", "BE": "Belgium", "NL": "Netherlands", "LU": "Luxembourg",
-             "IL": "Israel", "CY": "Cyprus", "MC": "Monaco", "MT": "Malta"}
+             "IL": "Israel", "CY": "Cyprus", "MC": "Monaco", "MT": "Malta",
+             "DK": "Denmark", "SE": "Sweden"}
 # The kinds of office that employ the people this app is for. Shops, doctors,
 # lawyers, estate agents and government offices are left out.
 OFFICE_TYPES = {

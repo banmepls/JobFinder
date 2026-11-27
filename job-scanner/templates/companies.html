@@ -17,10 +17,10 @@
 <div class="card">
   <p class="hint" style="margin-top:0;">Companies that do the kind of work your CV shows - including
     the ones that hire without posting on any job board. Swiss companies come from the commercial
-    register, found by their registered purpose; French ones from the French register (software and
-    IT services, with their staff band and published accounts); Austrian and Benelux ones from
-    OpenStreetMap's offices, and Israeli, Cypriot, Monegasque, Maltese and Canadian ones from Wikidata
-    as well, each read off its own homepage.
+    register, found by their registered purpose; French and Norwegian ones from their registers
+    (software and IT services, with their staff and published accounts); Austrian, Benelux, Danish and
+    Swedish ones from OpenStreetMap's offices, and Israeli, Cypriot, Monegasque, Maltese, Danish,
+    Swedish, Canadian and German ones from Wikidata as well, each read off its own homepage.
     Each is ranked against your CV; for the best matches the app reads their careers page
     (Comeet boards included), adds any openings to your Jobs list, and lets you approach the rest
     directly.</p>
@@ -215,7 +215,7 @@
         <td><span class="pill {{ fit_class(c.fit) }}">{{ c.fit if c.fit is not none else '—' }}</span></td>
         <td>
           <a class="title" href="{{ company_link(c.uid) }}" target="_blank" rel="noopener"
-             title="{{ ('Their website - found through its remote openings' if c.found_via else 'Their website - you added it') if c.uid.startswith('web-') else 'Entry in the French company register' if c.uid.startswith('FR') else ('The company on Wikidata' if c.uid.startswith('wd-') else ('Entry in the federal UID register' if c.country == 'CH' else 'The office on OpenStreetMap')) }}">{{ c.name }}</a>
+             title="{{ ('Their website - found through its remote openings' if c.found_via else 'Their website - you added it') if c.uid.startswith('web-') else 'Entry in the French company register' if c.uid.startswith('FR') else 'Entry in the Norwegian company register' if c.uid.startswith('NO') else ('The company on Wikidata' if c.uid.startswith('wd-') else ('Entry in the federal UID register' if c.country == 'CH' else 'The office on OpenStreetMap')) }}">{{ c.name }}</a>
           <div class="muted" style="font-size:12.5px;">{{ c.town or '' }}{% if c.canton %} · {{ c.canton }}{% endif %} · {{ countries.get(c.country, c.country) }}
             {% if c.langs %}· <span data-langs="{{ c.langs|join(',') }}" title="Language seen on their {{ c.lang_source }}">{{ c.langs|join(', ')|upper }} ({{ c.lang_source }})</span>{% endif %}</div>
           {% if c.fit_reason %}<div class="muted" style="font-size:12.5px; max-width:320px;">{{ c.fit_reason }}</div>{% endif %}

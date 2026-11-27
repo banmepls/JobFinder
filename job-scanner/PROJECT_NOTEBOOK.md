@@ -513,7 +513,7 @@ parked domain titled "binance.dev" - so `parked` now refuses a ww<digits> host, 
 one offering it for sale. A guessed domain can still be a namesake (alpaca.com for Alpaca): the proof is shown.
 
 **France from its register; Canada from Wikidata** (19 Nov 2026, `scrapers/french_register.py`,
-`wikidata_companies.BIG`). Both countries are too big for the existing paths: on the day the map's whole-country
+`wikidata_companies.LIGHT`). Both countries are too big for the existing paths: on the day the map's whole-country
 query failed for both (502), per region it answered for Île-de-France (1,751 offices, 102 s) but not for
 Auvergne-Rhône-Alpes or Ontario (502) and gave Quebec nothing after 245 s; Wikidata's company query timed out (504
 at 65 s) for both. **France**: the government's "Recherche d'entreprises" API (INSEE Sirene + RNE, Licence Ouverte,
@@ -534,8 +534,43 @@ homepage already read and the proof ("SIREN", not "map"). The register's facts a
 which **outweighs everything**: accounts showing a loss beat a page that says "profitable". A staff band hides a
 company only when it lies wholly outside the size asked for (`passes` reads `headcount_max`). uid `FR<siren>`, link
 to annuaire-entreprises.data.gouv.fr; region language French. **Canada**: Wikidata with the optimiser hint and item
-kind first (`company_query` for `BIG`): 3,808 companies in 14 s; no industry labels or head-office town (they cost the
+kind first (`company_query` for `LIGHT`): 3,808 companies in 14 s; no industry labels or head-office town (they cost the
 time), and the map is not asked. Region language English, French and English for Quebec postcodes (G, H, J).
+
+**More checked per run, side by side; more Swiss endings** (26 Nov 2026). The first full run with every country
+found 692 companies (446 new) but checked 40, one at a time: 1,700 good fits waited, ~40 days of daily runs - and
+the check is the only place a website (for Swiss ones), a careers page, openings and remote work are found. Every
+non-Swiss company has a website by construction (map, Wikidata, Himalayas, proven French register entries); of
+1,794 Swiss ones, 87 did. Measured ways to get Swiss sites without guessing: Wikidata by Swiss UID (P4829: 3,298
+items with UID and site) matched 3 of ours; the map's 8,376 Swiss offices/crafts with a site matched 13 by name; the
+federal UID register's public web service (SOAP, `GetByUID`) gives address and VAT status but no website, and
+refuses after ~10 requests a minute. None was worth building. Small Swiss IT firms are in none of them, so the site
+must be guessed and proven - and `domain_candidates` now adds .swiss .io .ai .tech .digital .net for the three
+likeliest names after every .ch/.com guess: 9 of 100 Swiss companies whose site .ch/.com had missed were found that
+way, same proof (4 .ai, 2 .io). `CHECK_LIMIT` 150 (was 40), `CHECK_PARALLEL` 6 companies at once; model calls go
+through `_model_turn` - one at a time, `_PACE` apart, across all of them (a lock rebuilt per event loop); one company
+failing is logged and leaves the rest running. The map service failed again for AT, BE, MC that day; of the mirrors
+only maps.mail.ru answered (others timed out at 240 s). Not used: it is not the user's decision yet.
+That run, measured against the one before: careers pages found 139 -> 245, companies with openings 51 -> 89, remote
+work known 35 -> 83 (52 remote), company openings scoring 60+ 107 -> 144.
+
+**Norway from its registers; Denmark, Sweden and Germany from Wikidata** (27 Nov 2026,
+`scrapers/norway_register.py`, `wikidata_companies.LIGHT` / `NO_MAP`). Measured first. Norway's Brønnøysund
+Enhetsregisteret API (NLOD, no key) filters by industry and staff count and holds each company's EXACT staff count,
+its website and its founding date: 252 active companies in 58.2/62/63.1 with 50-249 staff, 62 of the first 100 with
+a website on record. Norway moved to SN2025 in 2025 - `naeringskode=62.010` finds nothing, `62.100` does - so the
+filter names code starts both editions share. The Regnskapsregisteret API gives the yearly result: `accounts_of`
+takes the latest year, the company's own (SELSKAP) over its group's (KONSERN). uid `NO<orgnr>`; a website on record
+is kept with proof "Norwegian register" (`_describe` still drops one that does not answer); one without is found with
+`french_register.find_website`, now taking forms, endings, the number's name and legal paths - the org. number is
+nine digits like a SIREN, and "NO 987 493 348 MVA" holds it the way a VAT number holds a SIREN. `norway_register.
+profiles` refreshes staff and accounts on each check, beside France's. Denmark: no open register (the CVR's
+system-to-system access is free but needs an application and a signed declaration). Sweden: Bolagsverket's free
+high-value data is said to need a registered client. Germany: no official API or bulk download, and the register's
+terms cap automated lookups at 60 an hour and rule out bulk. Wikidata, read item kind first (`LIGHT`), answered for
+all three: Denmark 1,613 (45 s with the full query, too close to the 60 s limit), Sweden 2,209 (39 s), Germany 10,714
+(27 s). Denmark and Sweden take the map as well; Germany does not (`NO_MAP`, with Canada). Danish, Norwegian and
+Swedish are now among the languages offered (detection already knew them); a site declaring nb or nn is Norwegian.
 
 ⚠️ **Recency floor.** LinkedIn is filtered server-side by `f_TPR`; API sources are filtered locally by
 `_too_old`. With `tpr_seconds=86400` one real scan dropped **1014 of 1014** remotive/jobicy/remoteok cards as

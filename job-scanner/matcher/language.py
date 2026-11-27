@@ -156,7 +156,7 @@ def blocker(description: str | None, accepted: set[str]) -> str | None:
 # The languages the Companies page offers: the working languages of the
 # countries it searches - Switzerland, Austria, Benelux, Israel and Cyprus -
 # English, and Russian, which much of Israeli and Cypriot tech also works in.
-OFFERED = ("en", "fr", "de", "it", "nl", "he", "el", "ru")
+OFFERED = ("en", "fr", "de", "it", "nl", "he", "el", "ru", "da", "no", "sv")
 
 
 def detect_short(text: str | None, among: tuple[str, ...] = ("de", "fr", "it")) -> str | None:

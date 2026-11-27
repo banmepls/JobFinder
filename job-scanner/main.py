@@ -73,8 +73,8 @@ from matcher import generate as gen
 from matcher import language
 from matcher import residency
 from scheduler import companies as company_search
-from scrapers import (company_language, company_profile, french_register, osm_offices, remote_hiring,
-                      swiss_register, wikidata_companies)
+from scrapers import (company_language, company_profile, french_register, norway_register, osm_offices,
+                      remote_hiring, swiss_register, wikidata_companies)
 from scheduler import (
     available_timezones,
     configure_scan_jobs,
@@ -1669,7 +1669,7 @@ async def search_delete(search_id: int):
 # A Swiss UID, a French SIREN (FR123456789), a mapped office (osm-n123,
 # osm-w45, osm-r6), a Wikidata item (wd-Q42) or a company the user added by
 # its website (web-rounds.com).
-_UID = re.compile(r"CHE\d{9}|FR\d{9}|osm-[nwr]\d{1,12}|wd-Q\d{1,12}|web-[a-z0-9.-]{3,80}")
+_UID = re.compile(r"CHE\d{9}|FR\d{9}|NO\d{9}|osm-[nwr]\d{1,12}|wd-Q\d{1,12}|web-[a-z0-9.-]{3,80}")
 
 
 def _company_filters(app_settings: dict) -> dict:
@@ -1756,8 +1756,8 @@ async def companies_page(request: Request, terms: str | None = None, show: str =
         "company_link": company_search.link,
         "countries": company_search.COUNTRY_NAMES,
         "chosen_countries": company_search.countries_of(app_settings),
-        "source_notes": [swiss_register.SOURCE_NOTE, french_register.SOURCE_NOTE, osm_offices.SOURCE_NOTE,
-                         wikidata_companies.SOURCE_NOTE, remote_hiring.SOURCE_NOTE],
+        "source_notes": [swiss_register.SOURCE_NOTE, french_register.SOURCE_NOTE, norway_register.SOURCE_NOTE,
+                         osm_offices.SOURCE_NOTE, wikidata_companies.SOURCE_NOTE, remote_hiring.SOURCE_NOTE],
         "remote_country": app_settings.get("company_remote_country") or "",
         "remote_country_hint": "" if app_settings.get("company_remote_country") else ", ".join(
             sorted(residency.home_countries((await queries.get_profile_full()).get("instructions")))),

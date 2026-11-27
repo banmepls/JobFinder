@@ -167,11 +167,18 @@ async def test_openings_on_a_careers_page_become_scored_jobs(db, monkeypatch):
     async def page(client, url):
         return ("<h1>Offene Stellen</h1>", url)
 
+    order = []
+
     async def read(text, links, company, **kw):
+        order.append("read")
         return {"openings": [{"title": "Platform Engineer", "url": ""},
                              {"title": "Head of Automation", "url": ""}],
                 "open_applications": True}
 
+    async def turn():
+        order.append("turn")
+
+    monkeypatch.setattr(cs, "_model_turn", turn)
     scored = []
 
     async def process_new_jobs(force=False):
@@ -191,6 +198,7 @@ async def test_openings_on_a_careers_page_become_scored_jobs(db, monkeypatch):
     assert {(j["source"], j["company"], j["location"]) for j in jobs} == {
         ("company_site", "Acme Robotics AG", "Zug, Switzerland")}
     assert scored == [True], "the openings were stored but never scored"
+    assert order[:2] == ["turn", "read"], "the careers page went to the model without waiting its turn"
     company = await db.get_company(_ACME["uid"])
     assert (company["careers_url"], company["openings"], company["open_applications"]) == (
         "https://acmerobotics.ch/karriere", 2, 1)
@@ -1369,6 +1377,154 @@ def test_canada_is_asked_of_wikidata_the_fast_way_and_quebec_works_in_french():
     assert cl.region_languages({"country": "CA", "postcode": "M5V 2T6"}) == ["en"]
     assert cl.region_languages({"country": "FR"}) == ["fr"]
     assert {"FR", "CA"} <= set(cs.COUNTRY_NAMES)
+
+
+def test_a_swiss_site_is_also_looked_for_on_the_endings_tech_firms_use():
+    """Measured: 9 of 100 Swiss sites .ch/.com missed were on .ai, .io, .swiss..."""
+    got = reg.domain_candidates("Legartis Technology AG")
+    assert got[0] == "legartistechnology.ch"
+    assert "legartis.ai" in got and "legartistechnology.swiss" in got
+    first_extra = min(i for i, d in enumerate(got) if not d.endswith((".ch", ".com")))
+    assert all(d.endswith((".ch", ".com")) for d in got[:first_extra]) and first_extra >= 2, (
+        ".ch and .com are no longer tried first")
+
+
+async def test_companies_are_checked_side_by_side_and_model_calls_take_turns(db, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(cs, "_PACE", 0.05)
+    stamps = []
+
+    async def call():
+        await cs._model_turn()
+        stamps.append(asyncio.get_running_loop().time())
+
+    await asyncio.gather(*(call() for _ in range(4)))
+    assert all(b - a >= 0.045 for a, b in zip(stamps, stamps[1:])), "model calls were not spaced"
+
+    monkeypatch.setattr(cs, "_PACE", 0)
+    monkeypatch.setattr(cs, "CHECK_PARALLEL", 3)
+    live, peak, done = 0, 0, []
+
+    async def check(client, company, site, ai_kw, mine, seen):
+        nonlocal live, peak
+        live += 1
+        peak = max(peak, live)
+        await asyncio.sleep(0.01)
+        live -= 1
+        if company["uid"] == "osm-n2":
+            raise RuntimeError("a site that breaks the reader")
+        done.append(company["uid"])
+        return 0
+
+    async def no_profile(*a, **kw):
+        return None
+
+    async def page(client, url):
+        return ("<p>Hello</p>", url)
+
+    monkeypatch.setattr(cs, "_check", check)
+    monkeypatch.setattr(cs, "_profile", no_profile)
+    monkeypatch.setattr(reg, "fetch_page", page)
+    companies = [{**_MAPPED, "uid": f"osm-n{i}", "website": f"https://c{i}.nl"} for i in range(8)]
+    cs._state.clear()
+    cs._set(checked=0, sites=0, openings=0, foreign=0)
+    await cs._check_many(companies, {}, set())
+    assert peak == 3, f"{peak} checks at once, not 3"
+    assert len(done) == 7 and cs.status()["checked"] == 8, "one failing company stopped the rest"
+
+
+# --------------------------------------------------------------------------- #
+# Norway from its registers; Denmark, Sweden and Germany from Wikidata          #
+# --------------------------------------------------------------------------- #
+
+_NO = {"organisasjonsnummer": "987493348", "navn": "ABACUS IT AS", "antallAnsatte": 148,
+       "hjemmeside": "www.abacus.no", "stiftelsesdato": "2004-11-01",
+       "naeringskode1": {"kode": "62.200", "beskrivelse": "Konsulentvirksomhet tilknyttet informasjonsteknologi"},
+       "forretningsadresse": {"poststed": "OSLO", "postnummer": "0150"}}
+
+
+def test_a_norwegian_entry_brings_its_exact_staff_its_website_and_its_own_latest_accounts():
+    from scrapers import norway_register as nor
+
+    def record(end, kind, net, revenue=100e6):
+        return {"regnskapsperiode": {"tilDato": end}, "regnskapstype": kind, "valuta": "NOK",
+                "resultatregnskapResultat": {"aarsresultat": net,
+                                             "driftsresultat": {"driftsinntekter": {"sumDriftsinntekter": revenue}}}}
+
+    accounts = nor.accounts_of([record("2023-12-31", "SELSKAP", 5e6), record("2024-12-31", "KONSERN", 9e6),
+                                record("2024-12-31", "SELSKAP", -2e6), record("2022-12-31", "SELSKAP", 1e6)])
+    assert (accounts["year"], accounts["net"]) == (2024, -2e6), "not the company's own latest accounts"
+
+    row = nor.company_of(_NO)
+    assert (row["uid"], row["town"], row["website"], row["website_proof"]) == (
+        "NO987493348", "Oslo", "https://www.abacus.no", "Norwegian register")
+    p = nor.profile_of(_NO, accounts)
+    assert (p["headcount"], p["headcount_max"], p["founded"], p["funding"]) == (148, None, 2004, "loss")
+    assert "NOK 2.0M" in p["funding_note"]
+    assert nor.register_url("NO987493348").endswith("/enheter/987493348")
+
+
+async def test_norwegian_companies_without_a_website_on_record_are_found_or_left_out(monkeypatch):
+    from scrapers import norway_register as nor
+
+    without = {**_NO, "organisasjonsnummer": "912345678", "navn": "FJORDKODE AS", "hjemmeside": None}
+    nowhere = {**_NO, "organisasjonsnummer": "923456789", "navn": "UKJENT AS", "hjemmeside": None}
+
+    async def entities(api, sizes, first, count):
+        return [_NO, without, nowhere]
+
+    async def accounts(api, orgnr):
+        return {}
+
+    async def find(client, names, orgnr, town, **kw):
+        assert kw["number"] == "org. number" and "no" in kw["tlds"]
+        if orgnr == "912345678":
+            return {"site": "https://fjordkode.no", "proof": "org. number", "home": "<p>Fjordkode</p>"}
+        return None
+
+    monkeypatch.setattr(nor, "_entities", entities)
+    monkeypatch.setattr(nor, "_accounts", accounts)
+    rows, read = await nor.find_companies(50, 0, find=find)
+    assert read == 3, "the walk must move past an entry without a website"
+    assert [(r["uid"], r["website_proof"]) for r in rows] == [
+        ("NO987493348", "Norwegian register"), ("NO912345678", "org. number")]
+    assert rows[0]["profile"]["headcount"] == 148
+
+
+def test_the_new_countries_have_their_languages_and_germany_comes_from_wikidata_only():
+    assert cl.region_languages({"country": "NO"}) == ["no"]
+    assert cl.region_languages({"country": "DK"}) == ["da"]
+    assert cl.region_languages({"country": "SE"}) == ["sv"]
+    assert cl.region_languages({"country": "DE"}) == ["de"]
+    assert cl.page_language('<html lang="nb"><p>Hei</p></html>') == "no", "Bokmål is Norwegian"
+    from matcher import language
+    assert {"da", "no", "sv"} <= set(language.OFFERED)
+    assert {"NO", "DK", "SE", "DE"} <= set(cs.COUNTRY_NAMES)
+    assert 'hint:optimizer "None"' in wdc.company_query("DE")
+    assert "DE" in wdc.NO_MAP and "SE" not in wdc.NO_MAP and "DK" not in wdc.NO_MAP
+
+
+async def test_a_run_takes_norway_from_its_register(monkeypatch):
+    from scrapers import norway_register as nor
+
+    async def find(limit, offset, sizes=(None, None)):
+        return [{"uid": "NO987493348"}], 50
+
+    monkeypatch.setattr(nor, "find_companies", find)
+    assert await cs._find("NO", 0) == ([{"uid": "NO987493348"}], 50)
+
+
+async def test_a_norwegian_company_can_be_approached(db):
+    from fastapi.testclient import TestClient
+
+    import main
+    from scrapers import norway_register as nor
+
+    await db.add_companies([{**nor.company_of(_NO), "website": "https://www.abacus.no"}])
+    with TestClient(main.app) as client:
+        approached = client.post("/companies/NO987493348/approach", follow_redirects=False)
+    assert approached.headers["location"].startswith("/jobs/")
 
 
 async def test_a_remote_country_alone_makes_automatic_runs_due(db):
