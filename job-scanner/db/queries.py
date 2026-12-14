@@ -1467,19 +1467,24 @@ async def company_with_host(host: str) -> dict[str, Any] | None:
 
 
 async def company_openings(threshold: int) -> dict[str, dict[str, Any]]:
-    """{company name: {openings, fitting, best, newest}} over the jobs read
+    """{company name: {openings, fitting, best, newest, contract}} over the jobs read
     off companies' own sites and boards: how many, how many score at least
     `threshold` against the CV (every gate - location, residency, language,
     seniority - already applied), the best of those, and the newest posting
     date as given by the board."""
+    from matcher import contract
     from scheduler.jobs import _parse_posted
 
     out: dict[str, dict[str, Any]] = {}
     async with conn.connect() as db:
         cur = await db.execute(
-            "SELECT company, score, posted_at FROM jobs WHERE source = 'company_site' AND company IS NOT NULL")
-        for company, score, posted in await cur.fetchall():
-            s = out.setdefault(company, {"openings": 0, "fitting": 0, "best": None, "newest": None})
+            "SELECT company, score, posted_at, description, employment_type FROM jobs "
+            "WHERE source = 'company_site' AND company IS NOT NULL")
+        for company, score, posted, description, employment in await cur.fetchall():
+            s = out.setdefault(company, {"openings": 0, "fitting": 0, "best": None, "newest": None,
+                                         "contract": None})
+            # Any opening offered as a contract: the company hires that way.
+            s["contract"] = s["contract"] or contract.offered(description, employment)
             s["openings"] += 1
             if score is not None and score >= threshold:
                 s["fitting"] += 1

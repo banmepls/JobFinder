@@ -572,6 +572,27 @@ all three: Denmark 1,613 (45 s with the full query, too close to the 60 s limit)
 (27 s). Denmark and Sweden take the map as well; Germany does not (`NO_MAP`, with Canada). Danish, Norwegian and
 Swedish are now among the languages offered (detection already knew them); a site declaring nb or nn is Norwegian.
 
+**Contracts: B2B, freelance, a sole trader's invoice** (14 Dec 2026, `matcher/contract.py`, `residency.contract_beyond`,
+`api_sources.iter_djinni`). The user's way to remote-from-anywhere: contracting from their own registered business.
+Measured on the 923 stored ads: the bare word "B2B" was in 128 and meant the MARKET in nearly all ("B2B SaaS"); a B2B
+contract was offered in 2, a contractor/freelance arrangement in 4. So `contract.offered` counts only contract wording
+- "B2B contract/agreement/basis/net", "UoP/B2B", "EUR net (B2B)", FOP / ФОП / private entrepreneur, "as a contractor",
+"contract role", "on a freelance basis", "via Deel/Remote.com/Oyster" - or an employment type saying so; never "B2B"
+alone, never "B2B contract structures" or "Independent Contractor engagement models" (skills asked of a legal counsel),
+never a bare "Deel" (Dutch "deel te nemen"). **Residency**: `blocking_countries` no longer blocks (screening's free
+reject) or caps (55) a posting that also offers a contract, unless the contract's OWN sentence names a country ("B2B
+contract if you are based in Romania or Malta"); a first version looked 80 chars around and caught the neighbouring
+"must be based in Poland" - the sentence is the unit. The model is told "Residency named ... but offers a contract -
+do not mark down", and the deep check says "ask whether you can contract from where you live". Takes effect only when
+the instructions have a LOCATION section. Companies: `company_openings` adds `contract` (any opening's evidence); the
+page shows "Hires contractors" and filters `only_contract`; the job page shows "Contract possible". **Djinni** (RSS,
+robots allow the job pages; mostly Ukrainian / Eastern European tech, where FOP is the norm): the feed ignores free
+text but filters by `primary_keyword`, so a call reads the newest 100 plus that category's, dedups by link and keeps
+titles matching the search line; items carry no company. Live: 60 Product Manager jobs, 4 CTO, 1 AI Engineer. Just
+Join IT and No Fluff Jobs were NOT added: both disallow `/api/` in robots.txt. Research the same day (14 shortlist
+companies): only Rounds (freelance, Europe/Ukraine, GMT+0..+4), Glorium (invoicing contractors in UA/PL/CY) and
+Unlimit (occasional contractor roles in EU cities) showed contracting abroad.
+
 ⚠️ **Recency floor.** LinkedIn is filtered server-side by `f_TPR`; API sources are filtered locally by
 `_too_old`. With `tpr_seconds=86400` one real scan dropped **1014 of 1014** remotive/jobicy/remoteok cards as
 "too old" — those boards publish a handful of matching roles per *week*. `_API_MIN_WINDOW = 7*86400` floors the

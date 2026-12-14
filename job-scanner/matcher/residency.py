@@ -237,9 +237,33 @@ def blocking_countries(job: dict, instructions: str | None) -> set[str]:
 
     required = required_countries(job.get("description"))
     if required:
-        return set() if required & home else required
+        if required & home or contract_beyond(job.get("description")):
+            return set()
+        return required
 
     return set()
+
+
+def contract_beyond(description: str | None) -> str | None:
+    """The contract the posting offers, when it does not tie that contract to
+    a country too - "Poland only" is often the employment, while a B2B
+    contract can be signed from elsewhere. "B2B contract if you are based in
+    Romania or Malta" names the country beside the contract, so it does not
+    count. None when no contract is offered."""
+    from matcher import contract
+
+    m = contract.match(description)
+    if m is None:
+        return None
+    text = description or ""
+    # The sentence that offers the contract, not its neighbours: "Candidates
+    # must be based in Poland. We work on a B2B contract basis." names Poland
+    # for the employees, not for the contract.
+    start = max(text.rfind(".", 0, m.start()), text.rfind("\n", 0, m.start())) + 1
+    ends = [i for i in (text.find(".", m.end()), text.find("\n", m.end())) if i != -1]
+    if country_of(text[start:min(ends) if ends else len(text)]):
+        return None
+    return " ".join(m.group(0).split())
 
 
 def as_text(countries: set[str]) -> str:
@@ -253,4 +277,9 @@ def signals(job: dict) -> list[str]:
     required = required_countries(job.get("description"))
     if not required:
         return []
+    offered = contract_beyond(job.get("description"))
+    if offered:
+        return [f"Residency named: {as_text(required)}, but the posting also offers a contract "
+                f'("{offered}") - a contractor may be able to work from elsewhere; do not mark down '
+                f"for residency"]
     return [f"Residency required: {as_text(required)} (the hire must live there)"]

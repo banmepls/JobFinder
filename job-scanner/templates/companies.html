@@ -168,6 +168,8 @@
           Only companies with an opening that fits you (scored {{ threshold }}+ against your CV)</label>
         <label class="check"><input type="checkbox" name="only_profitable" value="1" {% if filters.only_profitable %}checked{% endif %}>
           Only companies that say they are profitable or self-funded</label>
+        <label class="check"><input type="checkbox" name="only_contract" value="1" {% if filters.only_contract %}checked{% endif %}>
+          Only companies that hire contractors (B2B, freelance, an invoice from your own business)</label>
       </div>
       <div class="actions" style="margin-top:6px;">
         <select name="sort" aria-label="Order">
@@ -244,6 +246,8 @@
             {% if c.fitting %}<div data-fitting="{{ c.fitting }}"><span class="pill score-green">{{ c.fitting }} opening{{ 's' if c.fitting > 1 }} fit{{ 's' if c.fitting == 1 }} you</span>
               <span class="muted">best {{ c.fitting_best }}{% if c.newest %} · newest posted {{ c.newest }}{% endif %}</span></div>
             {% elif c.newest %}<div class="muted">Newest opening posted {{ c.newest }}</div>{% endif %}
+            {% if c.contract %}<div data-contract="1"><span class="pill score-green">Hires contractors</span>
+              <span class="muted">"{{ c.contract }}"</span></div>{% endif %}
             {% if c.open_applications %}<div class="muted">Welcomes unsolicited applications</div>{% endif %}
             {% if c.remote %}<div data-work="{{ c.remote }}"><span class="pill {{ 'score-green' if c.remote == 'remote' else ('score-yellow' if c.remote == 'hybrid' else 'score-red') }}">{{ {'remote': 'Remote', 'hybrid': 'Hybrid', 'on-site': 'On-site'}[c.remote] }}</span>
               <span class="muted">{{ c.remote_note or '' }}</span></div>{% endif %}

@@ -971,6 +971,15 @@ latest accounts, profit or loss. Danish, Swedish and German companies come from
 Wikidata, Danish and Swedish ones from the map as well. Danish, Norwegian and
 Swedish can now be ticked among the languages you work in.
 
+**Contract work - B2B, freelance, invoicing from your own business.** An
+opening that can be taken as a contractor now says so ("Contract possible", with
+the ad's own words), and a company whose openings offer contracts says "Hires
+contractors", with a filter to show only those. "B2B SaaS" and the like are not
+mistaken for a contract. A role that names a country for its employees but also
+offers a contract is no longer set aside for where you live - unless the
+contract itself is tied to a country. And Djinni, where Eastern European tech
+companies hire, often through contracts, is a new job source.
+
 ## Still open
 
 - **The office check is blind on half the shortlist** and the authoritative

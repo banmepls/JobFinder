@@ -70,6 +70,7 @@ from matcher import audience
 from matcher import companies as company_ai
 from matcher import coverage
 from matcher import generate as gen
+from matcher import contract
 from matcher import language
 from matcher import residency
 from scheduler import companies as company_search
@@ -500,6 +501,7 @@ async def job_detail(request: Request, job_id: int):
         {
             "active": "jobs",
             "job": job,
+            "contract_offered": contract.offered(job.get("description"), job.get("employment_type")),
             "assets": assets,
             "cv_edits": cv_edits,
             "has_cv": has_cv,
@@ -1474,6 +1476,7 @@ SEARCH_SOURCE_OPTIONS = [
     ("himalayas", "Himalayas (remote)", True),
     ("workable", "Workable — company career pages (any country)", True),
     ("weworkremotely", "WeWorkRemotely (remote)", True),
+    ("djinni", "Djinni (Eastern European tech; contracts common)", True),
     ("eu_boards", "European company boards (Greenhouse, Lever, Ashby, Personio…)", True),
     ("arbeitsagentur", "Arbeitsagentur — German state board (mostly German)", True),
     ("platsbanken", "Platsbanken — Swedish state board (mostly Swedish)", True),
@@ -1710,6 +1713,7 @@ async def companies_page(request: Request, terms: str | None = None, show: str =
         c["langs"], c["lang_source"] = company_language.company_languages(c)
         stats = openings.get(c["name"]) or {}
         c["fitting"], c["fitting_best"] = stats.get("fitting", 0), stats.get("best")
+        c["contract"] = stats.get("contract")
         c["newest"] = _ago(stats.get("newest"))
     show_all = show == "all"
     shown = companies if show_all else [c for c in companies if company_language.works_in(c, mine)]
@@ -1732,7 +1736,7 @@ async def companies_page(request: Request, terms: str | None = None, show: str =
         "filtered": before - len(shown),
         "filters": filters,
         "filtering": any(filters[k] for k in ("size_min", "size_max", "min_age", "only_fitting",
-                                              "only_profitable")) or filters["business"] is not None,
+                                              "only_profitable", "only_contract")) or filters["business"] is not None,
         "business_labels": company_profile.BUSINESS,
         "funding_labels": company_profile.FUNDING,
         "fitting_count": sum(1 for c in shown if c["fitting"]),
@@ -1819,6 +1823,7 @@ async def companies_filters(request: Request):
         "min_age": form.get("min_age"),
         "business": [str(v) for v in form.getlist("business")],
         "only_fitting": form.get("only_fitting"), "only_profitable": form.get("only_profitable"),
+        "only_contract": form.get("only_contract"),
         "sort": form.get("sort")}))
     return RedirectResponse(url="/companies", status_code=303)
 

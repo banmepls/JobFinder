@@ -258,6 +258,7 @@ def parse_filters(raw: dict | None) -> dict:
             "business": None if kinds is None or len(kinds) == len(BUSINESS) else kinds,
             "only_fitting": bool(raw.get("only_fitting")),
             "only_profitable": bool(raw.get("only_profitable")),
+            "only_contract": bool(raw.get("only_contract")),
             "sort": "hire" if raw.get("sort") == "hire" else "fit"}
 
 
@@ -283,6 +284,8 @@ def passes(company: dict, filters: dict, year: int | None = None) -> bool:
     if filters.get("only_fitting") and not company.get("fitting"):
         return False
     if filters.get("only_profitable") and company.get("funding") not in ("profitable", "self-funded"):
+        return False
+    if filters.get("only_contract") and not company.get("contract"):
         return False
     return True
 

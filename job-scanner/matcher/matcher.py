@@ -597,6 +597,15 @@ def _verdict_from_data(data: dict[str, Any], job: dict[str, Any],
             f"The posting ties this role to {residency.as_text(countries)}. "
             f"You would have to live there."
         ] + weaknesses[:3]
+    else:
+        named = residency.required_countries(job.get("description"))
+        offered = residency.contract_beyond(job.get("description"))
+        if named and offered and residency.home_countries(instructions) \
+                and not named & residency.home_countries(instructions):
+            weaknesses = [
+                f"The posting names {residency.as_text(named)}, but offers a contract "
+                f'("{offered}"): ask whether you can contract from where you live.'
+            ] + weaknesses[:3]
 
     office = workplace.requires_office(job.get("description"))
     where = residency.country_of(job.get("location"))

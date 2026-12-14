@@ -300,6 +300,57 @@ async def iter_workable(cfg: dict):
         return
 
 
+DJINNI_RSS = "https://djinni.co/jobs/rss/"
+
+
+async def iter_djinni(cfg: dict):
+    """Djinni's public RSS feed - tech jobs, mostly at Ukrainian and Eastern
+    European companies, where hiring through a sole trader's invoice (FOP, B2B)
+    is the norm. Its robots.txt allows the job pages; the feed is offered for
+    subscribing. The feed ignores free text but filters by category
+    (`primary_keyword`), so the newest 100 are read plus one category feed per
+    keyword line, up to four, and titles are matched against the keywords.
+    Items carry no company name."""
+    import xml.etree.ElementTree as ET
+
+    keywords = (cfg.get("keywords") or "").strip()
+    max_jobs = int(cfg.get("max_jobs") or settings.max_jobs_per_cycle)
+    lines = [ln.strip() for ln in keywords.splitlines() if ln.strip()][:4]
+    feeds = [{}] + [{"primary_keyword": ln} for ln in lines]
+    items: dict[str, ET.Element] = {}
+    try:
+        async with httpx.AsyncClient(headers={"User-Agent": settings.user_agent}, timeout=25.0) as client:
+            for params in feeds:
+                r = await client.get(DJINNI_RSS, params=params)
+                logger.info("[djinni] GET %s -> %s", params or "newest", r.status_code)
+                if r.status_code != 200:
+                    continue
+                for item in ET.fromstring(r.content).findall(".//item"):
+                    link = (item.findtext("link") or "").strip()
+                    if link:
+                        items.setdefault(link, item)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[djinni] failed: %s", exc)
+    count = 0
+    for link, item in items.items():
+        if count >= max_jobs:
+            break
+        title = (item.findtext("title") or "").strip()
+        if not _kw_matches(keywords, title):
+            continue
+        yield JobListing(
+            source="djinni",
+            external_id=(item.findtext("guid") or link).strip(),
+            title=title or "(no title)",
+            company=None,
+            location=None,
+            description=strip_html(item.findtext("description") or ""),
+            url=link,
+            posted_at=(item.findtext("pubDate") or "").strip() or None,
+        )
+        count += 1
+
+
 async def iter_weworkremotely(cfg: dict):
     """WeWorkRemotely's public RSS feed (100 newest remote jobs, no query
     parameter - keywords are filtered client-side via `_kw_matches`).

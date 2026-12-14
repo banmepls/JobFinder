@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from scrapers.base import JobListing
 from scrapers.api_sources import (
     iter_arbeitnow,
+    iter_djinni,
     iter_himalayas,
     iter_jobicy,
     iter_remoteok,
@@ -60,6 +61,7 @@ SOURCE_FETCHERS = {
     "himalayas": iter_himalayas,     # remote
     "workable": iter_workable,       # ATS boards (company career pages), any location
     "weworkremotely": iter_weworkremotely,   # remote, RSS
+    "djinni": iter_djinni,           # Eastern European tech, RSS; contracts (FOP, B2B) common
     # Company career pages read straight from the ATS that hosts them - the
     # jobs that never reach LinkedIn. Seeded with European companies.
     "eu_boards": iter_ats_boards,
@@ -79,6 +81,7 @@ SOURCE_LABELS = {
     "himalayas": "Himalayas",
     "workable": "Workable (company boards)",
     "weworkremotely": "WeWorkRemotely",
+    "djinni": "Djinni",
     "eu_boards": "European company boards",
     "arbeitsagentur": "Arbeitsagentur (DE)",
     "platsbanken": "Platsbanken (SE)",

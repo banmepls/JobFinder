@@ -16,6 +16,8 @@
       {% if job.posted_at %}Posted {{ job.posted_at }} · {% endif %}
       via {{ job.source }}
     </p>
+    {% if contract_offered %}<p class="muted" data-contract="1"><span class="pill score-green">Contract possible</span>
+      The ad offers it: "{{ contract_offered }}" - you could work from your own registered business.</p>{% endif %}
     <div class="tags" style="margin:var(--sp-3) 0 0;">
       <span class="tag">{{ job.status }}</span>
       {% if job.url %}<a class="tag" href="{{ job.url }}" target="_blank" rel="noopener">Open original ↗</a>{% endif %}
